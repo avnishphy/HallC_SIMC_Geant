@@ -520,21 +520,15 @@ void TCaloEvent::Clear(void)
 
 
     fCaloBlocks->Clear("C");
+    // Clusters own per-cluster TClonesArray storage. Clear them before resetting
+    // the count so AddCluster() can reuse that storage instead of leaking it.
+    fCluster->Clear("C");
     //for(Int_t i=0;i<fCaloBlocks->GetLast();i++){
     //for(Int_t i=0;i<fNbBlocks;i++){
     //TCaloBlock* block = (TCaloBlock*)fCaloBlocks->UncheckedAt(i);
     //block->Reset();
     // }
 
-
-//    for(Int_t i=0;i<fNbClusters;i++){
-//      delete (TCaloCluster*)fCluster->UncheckedAt(i);
-//    }
-//    fCluster->Clear();
-//  cout<<"titi"<<endl;
-
-//  if(fNbClusters>0) fCluster->Delete();//We delete because clusters allocate memory
-  //cout<<"titi"<<endl;
 
   fNbBlocks=0;
   fNbClusters=0;
@@ -725,9 +719,10 @@ TCaloCluster* TCaloEvent::AddCluster(void)
 {
   //    It adds the TCaloBlock to the TClonesArray of blocks at position i.
   
-  // new with placement operator
-  TClonesArray &clusters = *fCluster;
-  TCaloCluster *calocluster = new(clusters[fNbClusters++]) TCaloCluster();
+  // Construct once, then reuse after TCaloEvent::Clear(). Reconstructing with
+  // placement new overwrote TCaloCluster's owned fClusBlock pointer every event.
+  TCaloCluster *calocluster =
+    static_cast<TCaloCluster*>(fCluster->ConstructedAt(fNbClusters++));
   
   return calocluster;
 
@@ -1536,8 +1531,6 @@ Int_t TCaloEvent::DecodeZS(int * buf)
   else
     return 0;
 }
-
-
 
 
 
