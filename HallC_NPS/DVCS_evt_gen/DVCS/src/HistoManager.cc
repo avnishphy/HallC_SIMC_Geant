@@ -7,6 +7,7 @@
 #include <TBranch.h>
 #include <TObjArray.h>
 #include <TObjString.h>
+#include <TParameter.h>
 #include <TClass.h>
 #include <TROOT.h>
 #include <TSystem.h>
@@ -359,6 +360,15 @@ bool HistoManager::CopySIMCEntry(Long64_t entry)
     }
     // buffers are now populated by simcTree->GetEntry
     return true;
+}
+
+void HistoManager::RecordCalorimeterDistances(double transport_cm, double reconstruction_cm)
+{
+    if (!fRootFile) return;
+    const TParameter<double> transport("nps_target_distance_cm", transport_cm);
+    const TParameter<double> reconstruction("nps_reconstruction_distance_cm", reconstruction_cm);
+    fRootFile->WriteObject(&transport, transport.GetName());
+    fRootFile->WriteObject(&reconstruction, reconstruction.GetName());
 }
 
 void HistoManager::Save()

@@ -95,7 +95,18 @@ EventAction::EventAction(RunAction* run, HistoManager* histo,
     L_calo_phot2.SetPxPyPzE(0,0,0,0);
 
     dvcs_evt->SetCaloEvent(calo_evt);
-    G4cout<<"Calorimeter distance (cm): "<<dvcs_evt->GetGeometry()->GetCaloDist()<<G4endl;
+    auto* reconstructionGeometry = dvcs_evt->GetGeometry();
+    const auto& reconstructionDistance = dvcsGlobals::Calo_reconstruction_distance_cm;
+    if (reconstructionDistance) {
+        reconstructionGeometry->SetCaloDist(*reconstructionDistance);
+    }
+    const auto transportCm = dvcsGlobals::Calo_distance / CLHEP::cm;
+    const auto reconstructionCm = reconstructionGeometry->GetCaloDist();
+    fHistoManager->RecordCalorimeterDistances(transportCm, reconstructionCm);
+    G4cout << "NPS physical transport distance (cm): " << transportCm << G4endl;
+    G4cout << "Calorimeter distance (cm): " << reconstructionCm
+           << (reconstructionDistance ? " (CSV reconstruction override)" : " (NPS_SOFT database)")
+           << G4endl;
     G4cout<<"Calorimeter angle (deg): "<<dvcs_evt->GetGeometry()->GetCaloTheta()*TMath::RadToDeg()<<G4endl;
 
     G4int target_gen_proc_type = dvcsGlobals::target_gen_proc_type;

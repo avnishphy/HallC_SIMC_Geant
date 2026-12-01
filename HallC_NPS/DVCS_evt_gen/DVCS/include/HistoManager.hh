@@ -30,6 +30,7 @@ public:
             const std::string& simcTreeName = "h10");
 
   void Save();
+  void RecordCalorimeterDistances(double transport_cm, double reconstruction_cm);
 
   // existing fills (you'll still call FillNtupleDVCS() after EventAction sets
   // Geant quantities and after the SIMC entry has been copied with CopySIMCEntry())

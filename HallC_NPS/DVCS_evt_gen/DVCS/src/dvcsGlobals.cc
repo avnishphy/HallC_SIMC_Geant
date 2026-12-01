@@ -9,7 +9,8 @@ double dvcsGlobals::HMS_angle     = 0.0;  // radians
 double dvcsGlobals::HMS_momentum  = 0.0;  // GeV
 
 // ---- Calorimeter ----
-double dvcsGlobals::Calo_distance = 0.0;  // cm or m (match geometry)
+double dvcsGlobals::Calo_distance = 0.0;  // Geant4 internal length units
+std::optional<double> dvcsGlobals::Calo_reconstruction_distance_cm;
 double dvcsGlobals::Calo_angle    = 0.0;  // radians
 
 // ---- Target ----

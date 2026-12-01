@@ -125,6 +125,22 @@ CSV selection uses exact `source_run`. Applied fields are `ebeam_gev`,
 `hms_p_gev`, `hms_theta_deg`, `nps_theta_deg`,
 `nps_target_distance_cm`, and `target`. Current CSV rows use `LH2`.
 
+`nps_target_distance_cm` is the physical Geant4 wrapper-front distance
+from the target. An optional CSV column, `nps_reconstruction_distance_cm`,
+sets the effective photon-ray distance in the event reconstruction geometry.
+For example, a February 4 m configuration can set these fields to
+`399.861` and `407` cm, respectively. The effective distance does not
+move the detector or alter the saved cluster positions in the detector plane.
+Omitting the column, leaving the field blank, or using the legacy KinC file
+keeps the reconstruction distance from the run's NPS_SOFT database.
+Explicit values must be positive finite distances in centimeters.
+
+The output file records both effective values as top-level
+`TParameter<double>` objects named `nps_target_distance_cm` and
+`nps_reconstruction_distance_cm`. Consumers that construct photon rays
+from the saved cluster centroids can read the latter value. The event tree
+schema is unchanged.
+
 Legacy `KinC_list.txt` remains supported. Its match is inclusive:
 `begin_run <= selected_run <= end_run`. The exact selected run—not interval
 start—is passed to `NPS_SOFT` for run-dependent database lookup.
