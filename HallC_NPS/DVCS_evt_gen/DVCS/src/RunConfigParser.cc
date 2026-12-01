@@ -3,7 +3,10 @@
 #include <sstream>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <unordered_map>
 #include "G4SystemOfUnits.hh"
 
@@ -84,6 +87,7 @@ bool RunConfigParser::parseCsvFile(std::ifstream& ifs) {
 
     std::string line;
     int lineNo = 1;
+    const auto reconstruction = column.find("nps_reconstruction_distance_cm");
     while (std::getline(ifs, line)) {
         ++lineNo;
         if (trim(line).empty()) continue;
@@ -111,6 +115,17 @@ bool RunConfigParser::parseCsvFile(std::ifstream& ifs) {
             e.hms_angle_deg = std::stod(value("hms_theta_deg"));
             e.nps_angle_deg = std::stod(value("nps_theta_deg"));
             e.calo_distance = std::stod(value("nps_target_distance_cm"));
+            if (reconstruction != column.end() && !fields[reconstruction->second].empty()) {
+                const auto& field = fields[reconstruction->second];
+                std::size_t end = 0;
+                const double distance = std::stod(field, &end);
+                if (end != field.size() || !std::isfinite(distance) ||
+                    distance < std::numeric_limits<float>::min() ||
+                    distance > std::numeric_limits<float>::max()) {
+                    throw std::invalid_argument("invalid nps_reconstruction_distance_cm");
+                }
+                e.calo_reconstruction_distance_cm = distance;
+            }
         } catch (const std::exception& ex) {
             std::cerr << "RunConfigParser: CSV parse error on line " << lineNo
                       << ": " << ex.what() << "\n";
@@ -239,7 +254,8 @@ bool RunConfigParser::ApplyConfigToGlobals(const Entry& e) const {
     dvcsGlobals::HMS_angle = e.hms_angle_deg * CLHEP::degree; 
     dvcsGlobals::HMS_momentum = e.hms_p_GeV;
     dvcsGlobals::Calo_angle = e.nps_angle_deg * CLHEP::degree;
-    dvcsGlobals::Calo_distance = e.calo_distance * CLHEP::cm; 
+    dvcsGlobals::Calo_distance = e.calo_distance * CLHEP::cm;
+    dvcsGlobals::Calo_reconstruction_distance_cm = e.calo_reconstruction_distance_cm;
 
     // Target is present in the CSV. Legacy KinC has no target column, so its
     // empty value deliberately preserves the existing global defaults.

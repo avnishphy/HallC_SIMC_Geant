@@ -1,3 +1,5 @@
+#pragma once
+#include <optional>
 
 struct dvcsGlobals
 {
@@ -5,7 +7,8 @@ struct dvcsGlobals
   static double Ebeam; // Beam energy in GeV's
   static double HMS_angle; // central angle of HMS window
   static double HMS_momentum; // HMS momentum central value
-  static double Calo_distance; // Calorimeter distance
+  static double Calo_distance; // Geant4 physical placement distance
+  static std::optional<double> Calo_reconstruction_distance_cm;
   static double Calo_angle;    // Calorimeter angle
   static int    target_type;   // target type p or deuteron
   static int    target_gen_proc_type; // target type for determining process (like DVCS on p = 0, n = 1, or d = 2)

@@ -17,7 +17,8 @@ struct Entry {
     double hms_p_GeV = 0.0;
     double hms_angle_deg = 0.0;
     double nps_angle_deg = 0.0;
-    double calo_distance = 0.0; // cm in both supported formats
+    double calo_distance = 0.0; // physical wrapper-front distance, cm
+    std::optional<double> calo_reconstruction_distance_cm;
     int hms_pol = 0;
 };
 
