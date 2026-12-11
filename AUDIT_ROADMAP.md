@@ -1,5 +1,9 @@
 # Repository Audit and Implementation Roadmap
 
+> Historical audit. The repository paths and build commands below describe
+> the pre-redesign checkout. See [README.md](README.md) for the current layout
+> and workflow.
+
 > Status update (2026-08): shared-CSV/legacy-KinC selection, explicit config/run
 > CLI options, exact selected-run propagation, 21.69 mm detector-authoritative
 > truth-hit pitch, named 1.04 scale, and generated-file ignores are implemented.

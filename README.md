@@ -1,449 +1,614 @@
-# Exclusive / SIDIS π⁰ Geant4 + SIMC Reconstruction Framework
+# Hall C NPS simulation with Geant4 and SIMC
 
-This repository contains a Geant4-based detector simulation and reconstruction framework for exclusive and SIDIS π⁰ reactions in Hall C. It interfaces directly with SIMC ROOT output, propagates generated particles through a realistic NPS calorimeter and spectrometer geometry, performs clustering and trigger emulation, and writes analysis-ready ROOT ntuples.
+## Project overview
 
-The framework provides:
+This framework models the Hall C Neutral Particle Spectrometer (NPS) response
+to SIMC-generated photon pairs. Geant4 transports the photons, `NPS_SOFT`
+reconstructs calorimeter clusters, and DVCS writes a ROOT tree (`nerd`) and a
+companion detector PDF. The executable is named `DVCS`; the input sample selects
+exclusive, delta, or semi-inclusive deep-inelastic scattering (SIDIS) pi0 events.
+SIMC generation and downstream analysis belong to separate checkouts.
 
-* SIMC → Geant4 event transport
-* Full electromagnetic shower simulation in the NPS calorimeter
-* Cluster reconstruction and trigger response using NPS_SOFT
-* Event-by-event truth association of primary photons with deposited energy
-* User-selectable kinematic configuration from the shared simulation CSV
-  (default) or legacy Hall C `KinC_list.txt`
+| Component | Input and responsibility | Product |
+| --- | --- | --- |
+| SIMC, in a separate checkout | Generate the reaction and its weights, vertices, photon momenta and spectrometer quantities; convert its event output to ROOT | Normally an `h10` tree |
+| `install/bin/DVCS`, here | Read that tree and transport **two primary photons per event** through Geant4 materials | Crystal energy deposits and photon-ancestry truth |
+| `NPS_SOFT`, here | Filter corrected block energies and form clusters; DVCS applies the selected centroid convention and writes the products | A `nerd` ROOT tree and a same-stem detector PDF |
+| Downstream pi0 analysis, outside this checkout | Select photon pairs, apply analysis cuts/masks and smearing, and perform yield or cross-section normalization | Analysis-specific products |
 
-This work builds upon the earlier simulation framework by Hao Huang:
-[https://github.com/hhuang-hep/NPS2023_Simulation](https://github.com/hhuang-hep/NPS2023_Simulation)
+## Contents
 
----
+- [Installation and environment](#installation-and-environment)
+- [Running directly on ifarm](#running-directly-on-ifarm)
+- [SWIF2 farm submission](#swif2-farm-submission)
+- [Configuration and execution reference](#configuration-and-execution-reference)
+- [Physics and reconstruction conventions](#physics-and-reconstruction-conventions)
+- [Coordinates and detector geometry](#coordinates-and-detector-geometry)
+- [Outputs and ROOT branch reference](#outputs-and-root-branch-reference)
+- [Troubleshooting](#troubleshooting)
+- [Credits and contact](#credits-and-contact)
 
-## 1. Environment Setup (ifarm / JLab)
+## Installation and environment
+
+### Source and dependencies
+
+The v2 redesign is tagged `v2.0`. `v1.0` records the original legacy snapshot.
+Use `legacy/v1` for the legacy layout with maintained run-database authentication.
+Create separate checkouts for the two versions from a local repository containing
+these refs. New GitHub clones can obtain the refs after they are published.
 
 ```bash
-module purge
+git worktree add --detach ../geant4-simc-v1 legacy/v1
+git worktree add --detach ../geant4-simc-v2 v2.0
+```
+
+Build reconstruction libraries, configure and build DVCS, and install under
+each checkout independently. Follow the legacy README when building `legacy/v1`.
+This repository includes `NPS_SOFT/`.
+
+| Dependency | Requirement |
+| --- | --- |
+| Build tools | Git, GNU Make >= 4.3, CMake >= 3.16, a C++17 compiler and POSIX/Linux tools |
+| Geant4 and ROOT | Geant4 11.2.1 with UI/visualization and runtime data; ROOT 6.30.04 with Core, RIO, Tree, Hist, Physics, dictionary tools and SQL support |
+| Cairo | Cairo PDF development files >= 1.16 and pkg-config (`cairo-pdf`) |
+| Reconstruction | ROOT MySQL runtime plugin and the site analyzer header `/work/hallc/nps/hosan/analyzer-1.5.22/src/THaEvent.h` with its required includes |
+| Farm submission | Python >= 3.9, SWIF2 client, Hall C production-account access, and shared input/output paths accessible to farm hosts |
+
+The analyzer include is hardcoded in [TDVCSGlobal.h](NPS_SOFT/TDVCSGlobal.h).
+Arrange access to that dependency with the maintainer if it is unavailable.
+
+### Environment setup
+
+Repeat this block in each new Bash shell, including before rebuilding.
+Replace `/path/to/geant4_simc` with your checkout. Subsequent commands run from
+that repository root with these modules loaded:
+
+```bash
+cd /path/to/geant4_simc
+source /usr/share/Modules/init/bash
 module use /group/halla/modulefiles
-module load geant4/11.2.1
-module load root/6.30.04
+module load geant4/11.2.1 root/6.30.04
 ```
 
-SIMC must also be built and available (see below).
+### Build and installation
 
----
-
-## 2. External Dependencies
-
-### NPS_SOFT (Clustering and Trigger Libraries)
+Run once after obtaining the complete source and dependencies, and again after
+relevant source changes. Proceed only when each command succeeds:
 
 ```bash
-cd NPS_SOFT
-make biglib
+make -C NPS_SOFT biglib
+cmake -S . -B build
+cmake --build build --parallel 3
+cmake --install build
 ```
 
-This builds the calorimeter clustering, trigger, and reconstruction libraries.
+The root [CMakeLists.txt](CMakeLists.txt) defaults to a Release build and root
+`install/` prefix. Use root `build/` and `install/`, or external directories;
+in-source and other nested in-checkout build/install locations are rejected.
+An unchanged installation needs only environment setup in a new shell.
 
-### HallC_NPS Geant4 (DVCS Application)
+### Essential runtime resources
 
-```bash
-cd HallC_NPS/DVCS_evt_gen/DVCS
-mkdir -p build
-cd build
-cmake -DNPS_SOFT_ROOT=../../../../NPS_SOFT ..
-make
-```
+Build `NPS_SOFT` with the same ROOT version as DVCS. The
+[dependency checks](cmake/NpsSoft.cmake) require `libDVCS.so`,
+`libTDVCSGlobal2.so`, matching `*_rdict.pcm` dictionaries and the files in
+[the runtime data list](NPS_SOFT/runtime-initdata.txt).
 
-### SIMC
+The [installed launcher](HallC_NPS/simulation/scripts/dvcs-launcher.sh) locates
+libraries, dictionaries, initialization data and macros relative to its prefix.
+Move the whole `install/` prefix when relocating it. An existing `NPS_SOFT`
+environment value overrides bundled data; use `unset NPS_SOFT` to select the
+bundled data. ROOT, Geant4 and Cairo remain external runtime dependencies.
 
-Official repository:
+**Both replay modes require live NPS run-database access.**
+[TCaloGeometry](NPS_SOFT/TCaloGeometry.cxx) reads run-dependent geometry through
+the [MySQL client](NPS_SOFT/TDVCSDB.cxx), normally from `jmysql.jlab.org:3306`,
+database `nps`. Bundled `initdata/` does not replace this database; arrange
+network/database access with site support before transport.
 
-[https://github.com/JeffersonLab/simc_gfortran](https://github.com/JeffersonLab/simc_gfortran)
+Put the authorized database username and password on two separate lines in
+`/group/nps/$USER/.nps-db-credentials`, with the username first. The file must
+be owned by your account with mode `0600` or `0400`. Direct runs can set
+`NPS_DB_CREDENTIALS_FILE` to a different private file. SWIF workers read the
+shared path under the executing account. `legacy/v1` uses the same file after
+rebuilding its reconstruction libraries. An authorized database administrator
+must rotate the historical credentials and provide replacements.
 
-For Geant4 integration, several interface files are modified. A validated working version is available on ifarm:
-
-```
-/u/group/nps/singhav/simc_gfortran_updated
-```
-
-You may either clone this directory or apply the same modifications to your local SIMC build.
-
----
-
-## 3. Running the Simulation
-
-First generate a SIMC ROOT file for the desired kinematics.
-
-Then run Geant4 from:
-
-```bash
-cd HallC_NPS/DVCS_evt_gen/DVCS/build
-./DVCS <simc.root> [tree] [nEvents] [out.root] [--batch] \
-  [--vis|--vis-single|--vis-seq] \
-  [--config-source csv|kinc] [--config-file PATH] [--run RUN]
-```
-
-Arguments:
-
-* `simc.root` : SIMC output file
-* `tree`      : Tree name (default: `h10`)
-* `nEvents`   : Number of events to process (≤ number in SIMC file)
-* `out.root`  : Output ROOT file (default: `geant_output.root`)
-* `--batch`   : Batch mode (recommended for production)
-* `--vis`         : Start visualization UI and prepare the scene (manual stepping)
-* `--vis-single`  : Start visualization UI and auto-run one event
-* `--vis-seq`     : Start visualization UI in sequential stepping mode
-* `--config-source` : Select `csv` or legacy `kinc`; omitted means prompt
-* `--config-file` : Override the selected source path
-* `--run`         : Select the run without the run-number prompt
-
----
-
-## 4. Kinematic Configuration and Run Selection
-
-At startup, the program asks which configuration to use:
+The default settings CSV is external to the installation:
 
 ```text
-Select kinematic configuration source:
-  1. nps_simulation_kinematics.csv [default]
-  2. KinC_list.txt (legacy)
-Selection [1]:
+/work/hallc/nps/singhav/nps_analysis/pi0_analysis/root_analysis_env_main/config/simc_configuration.csv
 ```
 
-The shared CSV is authoritative for current simulation production:
+Ensure it is readable and obtain a matching SIMC ROOT sample from its producer.
+For run 4253, the exclusive input is `nps_excl_pi0_x60_4b.root`, named by the
+row's `exclusive_2m_rootfile`. Neither the CSV nor an input sample is installed
+with DVCS. For your own settings, append
+`--config-file /path/to/simc_configuration.csv` to a direct command, or
+`--config /path/to/simc_configuration.csv` to the SWIF2 command.
+
+## Running directly on ifarm
+
+At an interactive ifarm terminal, start in the repository root after setup and
+installation. Replace the input path with the matching exclusive SIMC file and
+the output directory with an existing writable directory:
+
+```bash
+install/bin/DVCS /path/to/simc-inputs/nps_excl_pi0_x60_4b.root \
+  h10 4 /path/to/geant-outputs/run4253_wf.root \
+  --batch --run 4253 --replay-mode wf
+```
+
+This runs immediately in the foreground. `--batch` suppresses configuration
+prompts because the run and replay mode are supplied explicitly.
+
+- `h10` is the input tree; `4` selects its first four entries. Zero selects
+  the entire tree.
+- `--run 4253` selects its CSV setting and exact reconstruction-database run.
+- `--replay-mode wf` selects the waveform centroid convention; `pass2` selects
+  the Pass2 convention; see [centroid conventions](#energy-scale-threshold-and-clustering).
+
+The outputs are `/path/to/geant-outputs/run4253_wf.root` and
+`/path/to/geant-outputs/run4253_wf.pdf`. A successful rerun replaces the same
+output names. Success returns status 0 and prints `DONE. Output:` and
+`Companion PDF:`. Inspect the ROOT file with:
+
+```bash
+rootls -t /path/to/geant-outputs/run4253_wf.root
+```
+
+Look for tree `nerd`. The four-event PDF has a detector/settings overview and
+one event page; an event with zero reconstructed clusters is valid.
+
+## SWIF2 farm submission
+
+From the repository root with the environment loaded, this command creates
+and starts a workflow for 1,000 events of the same run, channel and mode.
+Replace both directories with accessible farm paths:
+
+```bash
+./submit_geant4_swif2.sh \
+  --input-dir /path/to/simc-inputs \
+  --output-dir /path/to/geant-outputs \
+  --run 4253 --channel excl --events 1000 --replay-mode wf
+```
+
+The wrapper reads `nps_excl_pi0_x60_4b.root` inside `--input-dir`, which takes
+a directory. Final products are:
+
+- `/path/to/geant-outputs/excl/nps_excl_pi0_x60_4b_geant4.root`
+- `/path/to/geant-outputs/excl/nps_excl_pi0_x60_4b_geant4.pdf`
+
+The wrapper prints the workflow name (default `nps_geant4_YYYYMMDD_HHMMSS`)
+and log directory. Use `swif2 status <workflow>` with that name; stdout/stderr
+are `/farm_out/$USER/geant4_simc/<workflow>/<job-name>.out` and `.err`.
+The reference job is `geant4_excl_x60_4b`. Require successful job status and
+both final products.
+
+The wrapper checks all planned paths before building and refuses existing or
+reserved destinations. It publishes a unique read-only archive, checksum and
+`.worker.sh` snapshot for the workflow. A dry run performs the checks and
+builds these snapshots while reserving its workflow name locally. Choose a
+new workflow name and archive for a subsequent submission.
+
+## Configuration and execution reference
+
+### Settings CSV and run selection
+
+The shared CSV above is the default; logs and prompts identify the file read.
+[Local snapshots](config/snapshots/) and `KinC_list.txt` are reference material,
+not fallback settings. The [CSV reader](HallC_NPS/simulation/src/RunConfigParser.cc)
+requires these columns and supports trimmed whitespace and quoted fields:
+
+| Columns | Meaning |
+| --- | --- |
+| `run_min`, `run_max` | Inclusive positive run-number range |
+| `master_setting`, `simc_geometry`, `status` | Grouping, exact geometry identifier, and assignment state; only `assigned` rows can select a setting |
+| `target` | `LH2` or `LD2`; selects the corresponding target material/type |
+| `geant_beam_energy_gev` | Beam energy in GeV |
+| `geant_hms_momentum_gev` | HMS central momentum, in GeV/c despite the column suffix |
+| `geant_hms_angle_deg`, `geant_nps_angle_deg` | Setting angles in degrees; converted to radians internally |
+| `geant_nps_face_distance_cm` | Physical NPS transport distance in cm |
+| `exclusive_2m_rootfile`, `delta_2m_rootfile`, `sidis_2m_rootfile` | Channel input paths used by the SWIF planner; direct DVCS still reads its explicit positional input file |
+
+Run 4253 belongs to `KinC_x60_4b`, range **4253-4256**, target `LH2`: beam
+**10.54369588 GeV**, HMS momentum **5.038 GeV/c**, HMS angle **19.36 deg**,
+NPS angle **17.509 deg**, and physical face distance **399.861 cm**. Selecting
+this row does not establish the generation provenance of an arbitrary ROOT
+file; supply events with matching reaction, kinematics and coordinate conventions.
+
+`--run` selects an exact run. `--geometry` alone uses the earliest assigned
+run for that geometry if its assigned ranges agree; conflicting settings
+require `--run`. Supplying both checks agreement. Only `assigned` rows can
+run; overlapping ranges, missing columns and invalid values are rejected.
+Target dimensions, clustering constants and field activation are not CSV settings.
+
+### SIMC input requirements
+
+The [primary reader](HallC_NPS/simulation/src/PrimaryGeneratorAction.cc) requires
+eleven same-name scalar `Float_t` branches, normally in `h10`:
+
+| Input fields | Units and interpretation used by this reader |
+| --- | --- |
+| `Pgamma1x/y/z`, `Pgamma2x/y/z` | Photon momentum components in MeV/c |
+| `Egamma1`, `Egamma2` | Positive photon energies in MeV. Must agree with the transported momentum magnitudes within `Float_t` rounding. |
+| `vtx_x`, `vtx_y`, `vtx_z` | Generation vertex in cm |
+
+Photon energies and momentum magnitudes must be finite, positive and agree to
+eight `Float_t` epsilons relative to the larger value; vertices must be finite.
+Required schema errors and collisions with Geant output names are rejected.
+Ancillary unsupported arrays, strings and composite branches are skipped;
+supported numeric/Boolean scalars with matching simple branch/leaf names are
+mirrored. SIMC generation and ROOT conversion happen in a separate checkout;
+this repository does not generate reaction samples.
+
+### Direct-execution options
+
+The input file, tree, event count and output file are positional; there are
+no named input/output/event-count flags:
 
 ```text
-../nps_analysis/pi0_analysis/root_analysis_env_main/config/nps_simulation_kinematics.csv
+install/bin/DVCS SIMC.root [tree] [nEvents] [output.root] [options]
 ```
 
-Override this location when needed:
+| Argument or option | Behavior |
+| --- | --- |
+| `SIMC.root` | Input ROOT file; its reaction sample determines the channel |
+| `tree` | Default `h10` |
+| `nEvents` | Default all; zero, negative values or values above the tree size select the whole input |
+| `output.root` | Default `geant_output.root`; parent directory must exist |
+| `--batch` | No prompts; requires `--replay-mode` and either `--run` or `--geometry` |
+| `--run RUN`, `--geometry NAME` | Select/check the CSV setting; exact geometry example: `KinC_x60_4b` |
+| `--replay-mode wf\|pass2` | Select the centroid convention |
+| `--config-file FILE` | Override the settings CSV |
+| `--list-config` | List settings without input or transport |
+| `--vis`, `--vis-single`, `--vis-seq` | Optional detector overview, automatic single-event face, or manually stepped face |
+| `--help`, `-h` | Print usage |
+
+Without `--batch`, missing run/mode choices are prompted; a viewer opens only
+with a visualization flag. Invoking DVCS with no arguments prompts for the input filename.
+Use distinct input, CSV, ROOT-output and PDF-output paths.
+
+### SWIF2 options
+
+The [wrapper](submit_geant4_swif2.sh) groups assigned CSV ranges into jobs per
+geometry and channel. Repeated identical ranges share a job; conflicting
+settings require an exact run. Unlike direct DVCS's file argument,
+`--input-dir` replaces the directory of each CSV channel path while retaining
+its basename.
+
+| Option | Behavior or default |
+| --- | --- |
+| `--run RUN`, `--geometry NAME` | Restrict the setting; geometry tokens may omit `KinC_` |
+| `--kin TOKEN` | Master setting or exact geometry token; default `all` |
+| `--channel` | `all` (default), `excl`, `delta`, or `sidis` |
+| `--replay-mode` | `wf` or `pass2`; required off-terminal, prompted at a terminal |
+| `--input-dir DIR`, `--output-dir DIR` | Input-directory override and output base; outputs have channel subdirectories |
+| `--events N`, `--tree NAME` | Default `-1` (all) and `h10`; events accepts only `-1` or a positive integer |
+| `--config FILE` | Override the CSV; direct DVCS instead calls this `--config-file` |
+| `--workflow NAME` | Override the timestamped workflow name |
+| `--ram`, `--disk`, `--time` | Defaults `4g`, `12g`, `24h`; one core per job |
+| `--help` | Show the complete wrapper interface |
+
+### Optional visualization and maintenance
+
+For a Geant4 visualization session, use a working display and a separate output:
 
 ```bash
-export NPS_SIMULATION_KINEMATICS_CSV=/path/to/nps_simulation_kinematics.csv
-# or
-./DVCS input.root h10 100 output.root --batch \
-  --config-source csv --config-file /path/to/file.csv --run 2976
+install/bin/DVCS /path/to/simc-inputs/nps_excl_pi0_x60_4b.root \
+  h10 4 /path/to/geant-outputs/run4253_vis.root \
+  --vis --run 4253 --replay-mode wf
 ```
 
-CSV selection uses exact `source_run`. Applied fields are `ebeam_gev`,
-`hms_p_gev`, `hms_theta_deg`, `nps_theta_deg`,
-`nps_target_distance_cm`, and `target`. Current CSV rows use `LH2`.
+In the Geant4 UI, `/run/beamOn 1` advances one input entry;
+`/control/execute vis_face.mac` and `/control/execute vis_overview.mac` switch
+views. Manual stepping is not capped by the positional event count. Exit the
+UI normally to finish the ROOT/PDF files. The beam line drawn in the overview
+is a coordinate guide, not a beam-pipe volume.
 
-Legacy `KinC_list.txt` remains supported. Its match is inclusive:
-`begin_run <= selected_run <= end_run`. The exact selected run—not interval
-start—is passed to `NPS_SOFT` for run-dependent database lookup.
+Rebuild and reinstall after source changes. Custom dependencies/prefixes use
+CMake `-DNPS_SOFT_ROOT=/path/to/NPS_SOFT` and
+`-DCMAKE_INSTALL_PREFIX=/path/to/install`. Optional [detector studies](HallC_NPS/studies/)
+use `-DGEANT4_SIMC_BUILD_STUDIES=ON`; [plotting utilities](HallC_NPS/plotting/)
+are separate from the automatic detector PDF.
 
-Neither source currently controls target length, target offsets, sweeping-field
-enable/strength, detector dimensions, trigger threshold, clustering window, or
-energy scale. Those remain code/runtime settings. The program prints selected
-values before Geant4 initialization; verify they match the SIMC infile.
+## Physics and reconstruction conventions
 
-For prompt-free local execution, provide both `--config-source` and `--run`.
+### Transport and material response
 
----
+The [primary generator](HallC_NPS/simulation/src/PrimaryGeneratorAction.cc)
+launches two photons from a common vertex; their momentum magnitudes determine
+their energies. It does not transport the scattered electron through a complete
+HMS or launch the other generated reaction particles. SIMC supplies the reaction,
+phase space, upstream radiative effects and generation acceptance.
 
-## 5. Output Structure
+The default [physics list](HallC_NPS/simulation/src/PhysicsList.cc) includes
+standard electromagnetic and decay physics, with a **0.7 mm** production range
+cut. Optical and hadronic physics constructors are not enabled by default.
+Material optical tables alone do not enable scintillation transport. The model
+records energy deposits, without measured waveforms, photostatistical response
+or pileup. Physics/UI overrides require separate assessment; the PDF physics
+summary describes application defaults.
 
-The output ROOT file contains all original SIMC branches plus Geant4 truth and reconstruction information.
+[DetectorConstruction](HallC_NPS/simulation/src/DetectorConstruction.cc) defines
+the placed materials, including PbWO4 crystals. Default target dimensions are
+**100 mm length** and **25 mm radius**, not CSV parameters. Select the CSV
+`LH2`/`LD2` target; legacy target/detector material override commands are disabled.
 
-### Event-level
+### Energy scale, threshold and clustering
 
-1. `evtNb`
-   Event number
+[ReplayReconstruction.hh](HallC_NPS/simulation/include/ReplayReconstruction.hh)
+defines the **1.04** calorimeter multiplier and **0.2 GeV** offline 2x2 filter.
+Each crystal deposit is multiplied before writing `edep` in MeV and supplying
+block energies in GeV to `NPS_SOFT`. `TriggerSim(0.2)` selects clustering inputs
+using four-block sums; it is neither a per-block cut nor an event veto. The
+threshold corresponds to about **0.1923 GeV** before scaling. The retained 4%
+compensation has no calibration derivation stored here; SIMC quantities and
+ancestry-tagged photon deposits remain unscaled.
 
-2. `edep[1080]`
-   Corrected energy per calorimeter block in MeV: raw Geant4 deposit × `1.04`
+[EventAction](HallC_NPS/simulation/src/EventAction.cc) uses
+[TCaloEvent::DoClustering](NPS_SOFT/TCaloEvent.cxx) with zero-time block pulses
+and a **[-5,+5] ns** window in both modes. Only the logarithmic centroid
+convention changes, with weights `max(0, W0 + ln(E_block/E_cluster))`:
 
-### Primary photon truth
+| Mode | W0 | Position reference |
+| --- | ---: | --- |
+| `wf` | 3.6 | `TCaloCluster::Analyze` with the selected run's database positions/center |
+| `pass2` | 4.0 | Centered HCANA (Hall C analyzer) 2.16 cm grid |
 
-3. `phot1_hit`
-   Flag indicating whether the primary photon reached the calorimeter
+Waveform data groups measured pulses in timing windows; Pass2 data applies
+hit/pulse selection and relative-time neighbor clustering. These Geant modes
+do not reproduce those complete replay algorithms or their efficiencies.
+Truth deposits and direct-entry coordinates are independent of centroid mode.
 
-4. `phot1_v{x,y,z}`
-   Generation vertex (SIMC)
+### SIMC weights and downstream analysis
 
-5. `phot1_hit_{x,y,z}`
-   True impact point on calorimeter front face (Geant4)
+Geant transports the supplied events without sampling by `Weight` or changing
+`Weight`, `siglab` or `sigcm`. It computes no luminosity, SIMC generation
+normalization, efficiencies or cross section. Photon-pair selection, analysis
+cuts, dead-channel exclusions, smearing and normalization belong to the
+separate downstream analysis; retain the SIMC normalization products for it.
 
-6. `phot1_Ecal`
-   Raw Geant4 energy deposited by the primary photon shower and descendants
-   (GeV); the `1.04` scale is not applied
+## Coordinates and detector geometry
 
-7. `phot1_clustSize`
-   Size of the reconstructed cluster associated with this photon
+### Coordinate mappings and crystal indexing
 
-### Cluster reconstruction (NPS_SOFT)
+In the [primary reader](HallC_NPS/simulation/src/PrimaryGeneratorAction.cc),
+SIMC photon-momentum axes are X down, Y beam-left, Z downstream, mapped to Hall
+`(px, py, pz) = (PgammaY, -PgammaX, PgammaZ)`. SIMC vertex axes instead use
+X beam-right, Y up, Z downstream, mapped as
+`(x, y, z) = (-vtx_x, vtx_y, vtx_z)` with cm converted to Geant4 mm. Hall axes
+are +X beam-left, +Y up, +Z downstream. There is **no additional NPS-angle
+rotation** of input momenta.
 
-8. `nClusters`
-   Number of reconstructed clusters
-
-9. `clust_E[]`
-   Cluster energies (GeV), reconstructed from block energies after the `1.04`
-   scale
-
-10. `clust_X[], clust_Y[]`
-    Cluster positions on calorimeter face (cm)
-
-11. `clust_Size[]`
-    Number of blocks per cluster
-
-**Important distinction**
-
-* `phot1_Ecal` is truth-matched energy from the primary photon shower only.
-* `clust_E[i]` is reconstructed cluster energy using calorimeter blocks and trigger logic, with no knowledge of particle ancestry.
-  Differences arise due to overlaps, pileup, leakage, and secondary contamination.
-
-### 4% calorimeter energy scale
-
-`EventAction` defines one named scale, `kCaloEnergyScale = 1.04`. It is applied
-to each raw crystal deposit before filling `edep[1080]` and before passing block
-energies to `TCaloEvent`. Therefore `clust_E[]` and `TriggerSim(0.5 GeV)` use
-corrected energies. The 0.5 GeV corrected trigger threshold corresponds to
-approximately 0.4808 GeV raw deposit. Original SIMC photon branches and
-`phot1_Ecal`/`phot2_Ecal` remain unscaled. This is retained historical NPS
-reconstruction compensation; no derivation is stored in this repository.
-
----
-
-## 6. Coordinate System
-
-The simulation uses the standard Geant4 right-handed coordinate system:
-
-* z: downstream (beam direction)
-* x: beam left
-* y: upward
-
-Care must be taken when comparing with Hall C data coordinate conventions.
-
-NPS contains 30 rows × 36 columns. `DetectorConstruction` is authoritative for
-crystal pitch:
+The detector has **30 columns by 36 rows**. Viewed from the target, detector
++X is left and +Y is up. For zero-based Geant block ID `b`, integer indices
+`c = b/36`, `r = b%36` give physical block centers:
 
 ```text
-pitch = crystal + 2*wrapper + gap
-      = 20.5 mm + 2*0.095 mm + 1.0 mm
-      = 21.69 mm
+X = (14.5 - c) * pitchX
+Y = (r - 17.5) * pitchY
+pitch = 20.5 mm crystal + 2 * 0.095 mm wrapper + 1.0 mm gap = 21.69 mm
 ```
 
-The same runtime pitch now defines `phot{1,2}_hit_x/y`. For row `r`, column `c`,
-and crystal-local hit `(localX, localY)`:
-
-```text
-hitX = (14.5 - r) * pitchX + localX
-hitY = (c - 17.5) * pitchY + localY
-```
-
-Coordinates are written in cm. Changing crystal size, wrapper thickness, or gap
-in `DetectorConstruction` automatically changes both placement and truth-hit
-coordinates; no independent pitch constant exists in `EventAction`.
-
----
-
-## 7. Visualization
-
-The DVCS application now supports three explicit visualization modes:
-
-```bash
-# Open detector view, then step manually
-./DVCS simc.root h10 100 vis.root --vis
-
-# Auto-run one event and stop in UI
-./DVCS simc.root h10 1 vis.root --vis-single
-
-# Prepare sequential viewing in UI
-./DVCS simc.root h10 100 vis.root --vis-seq
-```
-
-Inside the Geant4 UI, sequential event stepping is done with:
-
-```text
-/run/beamOn 1
-```
-
-This command can be repeated to inspect events one-by-one without restarting the application.
-
-Macro files copied to `build/macros/`:
-
-* `vis_setup.mac`      : scene setup only
-* `vis_single.mac`     : setup + one event
-* `vis_sequential.mac` : setup + sequential stepping guidance
-* `vis.mac`            : backward-compatible alias to `vis_setup.mac`
-
----
-
-## 8. April 2026 Compatibility Update
-
-The HallC_NPS legacy variants (glass, Energy Resolution, PbWO4) were updated for
-Geant4 11 compatibility in their hit classes.
-
-### What was fixed
-
-Geant4 11 rejects numeric initialization of G4String fields (for example
-`fOP_String(-1)`). These were updated to string initialization (`fOP_String("-1")`)
-in all affected hit constructors across:
-
-* `HallC_NPS/glass_prototype/source/src/*Hit.cc`
-* `HallC_NPS/jlab_HallC_NPS_Energy_Resolution_Simulation/source/src/*Hit.cc`
-* `HallC_NPS/jlab_HallC_NPS_PbWO4/source/src/*Hit.cc`
-
-### Scope note
-
-No source changes were made under `NPS_SOFT/`.
-
----
-
-## 9. Rebuild Instructions (After This Update)
-
-Yes, you should compile again to apply the code changes.
-
-### Minimum rebuild (only what you run)
-
-If you only run DVCS, rebuild DVCS:
-
-```bash
-module purge
-module use /group/halla/modulefiles
-module load geant4/11.2.1
-module load root/6.30.04
-
-cd HallC_NPS/DVCS_evt_gen/DVCS/build
-cmake -DNPS_SOFT_ROOT=../../../../NPS_SOFT ..
-cmake --build . -j 8
-```
-
-If you use one of the legacy apps, rebuild that app as well:
-
-```bash
-# glass
-cd HallC_NPS/glass_prototype/source
-mkdir -p build && cd build
-cmake ..
-cmake --build . -j 8
-
-# energy resolution
-cd HallC_NPS/jlab_HallC_NPS_Energy_Resolution_Simulation/source
-mkdir -p build && cd build
-cmake ..
-cmake --build . -j 8
-
-# PbWO4
-cd HallC_NPS/jlab_HallC_NPS_PbWO4/source
-mkdir -p build && cd build
-cmake ..
-cmake --build . -j 8
-```
-
-### Recommended full refresh (safest)
-
-If you want a clean state for all HallC_NPS targets:
-
-```bash
-module purge
-module use /group/halla/modulefiles
-module load geant4/11.2.1
-module load root/6.30.04
-
-rm -rf HallC_NPS/DVCS_evt_gen/DVCS/build
-rm -rf HallC_NPS/glass_prototype/source/build
-rm -rf HallC_NPS/jlab_HallC_NPS_Energy_Resolution_Simulation/source/build
-rm -rf HallC_NPS/jlab_HallC_NPS_PbWO4/source/build
-
-mkdir -p HallC_NPS/DVCS_evt_gen/DVCS/build
-mkdir -p HallC_NPS/glass_prototype/source/build
-mkdir -p HallC_NPS/jlab_HallC_NPS_Energy_Resolution_Simulation/source/build
-mkdir -p HallC_NPS/jlab_HallC_NPS_PbWO4/source/build
-```
-
-Then configure/build each target using the commands above.
-
----
-
-## 10. Quick Post-Build Checks
-
-After rebuilding:
-
-1. Verify executables exist:
-   * `HallC_NPS/DVCS_evt_gen/DVCS/build/DVCS`
-   * `HallC_NPS/glass_prototype/source/build/glass`
-   * `HallC_NPS/jlab_HallC_NPS_Energy_Resolution_Simulation/source/build/NPS_Energy_Resolution`
-   * `HallC_NPS/jlab_HallC_NPS_PbWO4/source/build/NPS`
-2. Verify DVCS visualization modes:
-   * `--vis`
-   * `--vis-single`
-   * `--vis-seq`
-3. In UI, step sequentially with:
-   * `/run/beamOn 1`
-
----
-
-## 11. SWIF2 Batch Submission
-
-`submit_geant4_swif2.sh` creates one independent job per selected SIMC ROOT
-file. It supports all 33 CSV kinematics, any single legacy token such as
-`x36_2p`, all three channels, or one channel.
-
-```bash
-# All 33 kinematics × all 3 channels = 99 jobs
-./submit_geant4_swif2.sh
-
-# One kinematic, all channels = 3 jobs
-./submit_geant4_swif2.sh --kin x36_2p
-
-# All kinematics, exclusive only = 33 jobs
-./submit_geant4_swif2.sh --channel excl
-
-# One exact input/job
-./submit_geant4_swif2.sh --kin x36_2p --channel delta
-```
-
-Default inputs:
-
-```text
-/w/hallc-scshelf2102/nps/singhav/nps_analysis/pi0_analysis/
-  root_analysis_env_main/output/simc/nps_simc_20260824_135058/
-  worksim/simc_gfortran_updated/worksim/nps_<channel>_pi0_<kin>.root
-```
-
-Override this production directory with `--input-dir DIR` when using a newer
-SIMC workflow.
-
-Kinematic-to-run mapping comes from `nps_simulation_kinematics.csv`; each job
-passes the row's exact `source_run` to DVCS. Missing expected inputs abort before
-workflow creation, so an `all` request cannot silently submit a partial set.
-
-The submit host performs a fresh Release build in `/tmp`, then packages only the
-DVCS executable, NPS_SOFT shared libraries/ROOT dictionaries/initdata, exact CSV
-snapshot, and build provenance. It validates gzip integrity, required archive
-members, and shared-library resolution. Workers unpack this tar and do not
-compile.
-
-Defaults:
-
-* Runtime tar: `/group/nps/$USER/swif_inputs/<workflow>_geant4_runtime.tar.gz`
-* ROOT output: `/volatile/hallc/nps/$USER/geant4_simc/<workflow>/<channel>/nps_<channel>_pi0_<kin>_geant4.root`
-* Logs: `/farm_out/$USER/geant4_simc/<workflow>/`
-* Resources: one core, 4 GB RAM, 12 GB scratch, 24 hours
-
-The 12 GB scratch request covers staged SIMC input plus potentially large
-`edep[1080]` output for up to one million events; override with `--disk` after
-measuring smaller production outputs.
-
-Each ROOT output has an exact SWIF output mapping—no wildcard and no output tar.
-Worker validation requires a nonempty ROOT file containing tree `nerd`.
-
-Useful overrides:
-
-```bash
-./submit_geant4_swif2.sh --workflow test_x36_2p \
-  --kin x36_2p --channel all --events 1000 \
-  --output-dir /volatile/hallc/nps/$USER/geant4_simc/test_x36_2p
-
-# Build runtime, verify all requested inputs, and count jobs without SWIF changes
-./submit_geant4_swif2.sh --dry-run
-```
-
-See `./submit_geant4_swif2.sh --help` for path, tree, tar, and resource options.
-
-## 12. Contact
-
-**Avnish Singh**
-The Catholic University of America
-Jefferson Lab Hall C / NPS
-
-[singhav@cua.edu](mailto:singhav@cua.edu)
-[singhav@jlab.org](mailto:singhav@jlab.org)
+Direct truth-hit X/Y uses this physical placement. Pass2 centroids use
+**2.16 cm** in the same centered formulas, with HCANA column `29-c` and row
+`r`; WF centroids use run-database positions. A reconstruction or analysis-mask
+pitch must not replace the transport pitch.
+
+### Face distance, entry and shower depth
+
+Both modes transport at the CSV's **physical face distance**, e.g. **399.861 cm**
+for run 4253. The effective **407 cm** used downstream for Pass2 raw-centroid
+photon angles is a separate reconstruction assumption. Geant develops showers
+in material, but its depth observables do not apply an angular correction or
+identify a fitted shower maximum.
+
+Direct-entry coordinates describe the original photon at its first sensitive
+crystal boundary. X/Y is about the detector center; Z is depth from the actual
+sensitive front behind the wrapper, not Hall Z. Front entry is zero within
+tolerance; side/back entry can have nonzero depth. Descendants can deposit
+energy without a direct original-photon entry.
+
+Depth moments use raw deposits: `clust_z` combines a cluster's member crystals,
+`phot{1,2}_edep_depth_*` combines each photon's ancestry across all crystals,
+and `edep_depth_*` combines the whole event. These are simulated deposition
+observables, not longitudinal detector measurements. The
+[branch tables](#geant-defined-branches-39) give their shapes and missing values.
+
+### Sweeper geometry and field
+
+The [main program](HallC_NPS/simulation/src/main.cc) forces the field **OFF**;
+magnet material remains present, and neither CSV nor CLI enables the field.
+The geometry uses a **3.85-degree** orientation offset toward beam relative to
+NPS, with yaw about the target's vertical Y axis. An inherited lateral offset
+makes the CAD-origin bearing differ from the local longitudinal direction.
+The installed pivot/aperture transform is not established by the published
+surveys; see the [survey geometry findings](docs/survey/nps_geometry/FINDINGS.md).
+The legacy [field map implementation](HallC_NPS/simulation/src/SimpleField.cc)
+has a site-specific path and transform requiring assessment before field-on use.
+
+## Outputs and ROOT branch reference
+
+`output.root` produces `output.pdf`; other filename suffixes have `.pdf`
+appended. ROOT combines generated SIMC quantities, transported deposits and
+truth, reconstructed cluster vectors, and ancestry-matched photon quantities.
+A matched cluster is not a downstream selected photon pair.
+
+### Detector PDF
+
+The report contains simulation settings, detector geometry from three angles,
+and the first **2,000 written events** in 10x10 face grids, including empty
+events and outlines of **all reconstructed clusters**. Colors are raw,
+longitudinally integrated **MeV/crystal**, before the 1.04 multiplier or analysis
+masks. Full crystal member-ID lists are not saved in ROOT, so the exact outlines
+cannot be recreated from the tree alone.
+
+At 2,000 written events a preview becomes available at the same-stem
+`.in-progress.pdf`. The final `.pdf` shows the completed event count. Shorter
+runs produce only a final report. A full atlas has 21 pages. When replacing
+an existing pair, DVCS retains the prior completed PDF until ROOT publication.
+If the final PDF fails, DVCS reports a nonzero status and the quarantine
+path for any prior PDF beside the directory containing the saved new ROOT.
+
+### ROOT schema scope and energy conventions
+
+The [writer](HallC_NPS/simulation/src/HistoManager.cc) creates **39 Geant-defined
+branches** in `nerd`. Canonical inputs add 72 exclusive/delta or 75 SIDIS scalar
+branches, giving **111** or **114** respectively; other inputs may differ.
+Supported SIMC scalars retain their type/value; arbitrary objects and arrays
+are not mirrored. File metadata is separate from event branches.
+
+`edep` is corrected **MeV per crystal**, before the offline filter;
+`phot{1,2}_Ecal` is raw **GeV per photon ancestry** across all crystals;
+`clust_E` is corrected reconstructed **GeV per cluster**. A cluster may mix
+both showers. These collections and scales must not be interchanged.
+
+### Geant-defined branches (39)
+
+`{1,2}` expands to two branches in original SIMC photon-slot order, not energy
+or arrival order. Direct hits refer to the original photon; descendants can
+contribute energy without setting its hit flag.
+
+| Branches | ROOT type and shape | Units and reference | Meaning and missing values |
+| --- | --- | --- | --- |
+| `evtNb` | `Int_t` scalar | Geant event index | Zero-based within each Geant run. Can repeat across runs in a Geant4 visualization session. |
+| `edep` | `Double_t[1080]` | MeV per Geant block ID | Crystal energy integrated over depth, multiplied by 1.04 before the offline 2x2 input filter. A block with no deposit has zero. |
+| `geant_vtx_x_cm`, `geant_vtx_y_cm`, `geant_vtx_z_cm` | `Double_t` scalars | cm, signed Hall coordinates | Shared generated vertex on every valid event, regardless of either direct hit. +X is beam-left, +Y up and +Z downstream. The input-to-Hall mapping is `(-vtx_x, vtx_y, vtx_z)`. |
+| `phot{1,2}_hit` | `Bool_t` scalars | — | True if the original photon entered a sensitive crystal at any boundary. A secondary does not set this flag. |
+| `phot{1,2}_hit_x`, `phot{1,2}_hit_y` | `Double_t` scalars | cm, detector-local X/Y about the array center | First direct-entry coordinates from physical block placement and the crystal-local point. `-999` without a direct entry. |
+| `phot{1,2}_hit_z` | `Double_t` scalars | cm from the actual sensitive front | Depth of that same first direct entry. The upstream face is snapped to zero within navigator tolerance, a side entry away from front/back has interior depth, and a back-face entry is at the active length. `-999` without a direct entry. Not Hall Z or shower depth. |
+| `phot{1,2}_Ecal` | `Double_t` scalars | Raw GeV in all crystals | Deposit tagged to this photon ancestry, before the 1.04 multiplier. `-999` only if there is neither direct entry nor positive tagged deposit. A direct hit without deposit has zero. |
+| `nClusters` | `Int_t` scalar | Count | Number of returned clusters, zero when none. The cluster vectors below are aligned in the same order and are empty when the count is zero. |
+| `clust_E` | `vector<Double_t>` | GeV | Reconstructed energy per cluster, using the 1.04-corrected block inputs. |
+| `clust_X`, `clust_Y` | `vector<Double_t>` | cm, reconstructed detector X/Y | Centroids per cluster in the selected replay convention (WF run-database positions or Pass2 centered grid). The no-positive-weight fallback is `-100000` for WF and `-100` for Pass2. |
+| `clust_Size` | `vector<Int_t>` | Blocks | Number of members per returned cluster. |
+| `clust_z`, `clust_z_rms` | `vector<Double_t>` | cm from the sensitive front | Mean depth and RMS spread weighted by raw deposits across all blocks of each cluster. An undefined moment is `-999`. |
+| `phot{1,2}_clust_x`, `phot{1,2}_clust_y` | `Double_t` scalars | cm, same X/Y as the cluster vectors | X/Y of the ancestry-matched reconstructed cluster, or `-999` if unmatched. A matched value inherits its cluster's centroid convention and fallback. |
+| `phot{1,2}_clust_z` | `Double_t` scalars | cm from the sensitive front | `clust_z` of the matched cluster, using all its member deposits, not just this photon's tagged part. `-999` if unmatched or undefined. |
+| `phot{1,2}_clustSize` | `Int_t` scalars | Blocks | Size of the matched cluster, or `-1` if unmatched. |
+| `edep_depth_mean_cm`, `edep_depth_rms_cm` | `Double_t` scalars | cm from the sensitive front | Raw energy-weighted mean depth and RMS spread over all crystal deposits. `-999` if none. |
+| `edep_depth_profile_mev` | `Float_t[40]` | Raw MeV per depth bin | Sum of all raw crystal deposits per bin, without the 1.04 multiplier. All zeros if none. |
+| `phot{1,2}_edep_depth_mean_cm`, `phot{1,2}_edep_depth_rms_cm` | `Double_t` scalars | cm from the sensitive front | Raw energy-weighted mean depth and RMS spread for each photon ancestry, independent of its direct hit. `-999` if no tagged deposit. |
+| `phot{1,2}_edep_depth_profile_mev` | `Float_t[40]` | Raw MeV per depth bin | Raw deposits per bin for each photon ancestry, without the 1.04 multiplier. All zeros if no tagged deposit. |
+
+The depth estimator assigns positive step deposits to the midpoint of their
+pre/post endpoints in the pre-step crystal frame. Excursions within navigator
+tolerance are bounded to the solid; larger inconsistencies are rejected.
+The **40** uniform bins span **20.05 cm**, with width **0.50125 cm**. Bins are
+left-closed/right-open, except the last includes the back plane. This is an
+approximation of deposit location, not a fitted shower maximum or angle correction.
+
+Cluster matching compares the showers' raw contributions in actual member
+blocks. A cluster is eligible only for the photon slot with a strictly dominant
+positive contribution. Each slot keeps its largest-contribution cluster,
+favoring the first on an exact tie. Cluster-vector order is unchanged.
+
+### Canonical mirrored SIMC branches (all scalar `Float_t`)
+
+DVCS preserves native SIMC values and upstream sentinels; it adds no new sentinel
+to mirrored fields. In these tables, reconstruction means SIMC unless explicitly
+called Geant. `hs` is the canonical electron HMS arm and `ss` the configured
+hadron/calorimeter arm; these transport coordinates do not imply Geant hits or
+hadron tracking through SHMS. Units follow the modified SIMC exporter
+(`NtupleInit.f`, `results_write.f`) and its active model.
+
+**62 common fields**
+
+| Exact field names | Units and reference | Meaning and known upstream sentinels |
+| --- | --- | --- |
+| `hsdelta`, `ssdelta` | percent, relative to each nominal arm momentum | Reconstructed arm momentum deviation. |
+| `hsdeltai`, `ssdeltai` | percent, relative to each nominal arm momentum | Original transport momentum deviation, before the reconstructed arm result. |
+| `hsxptar`, `hsyptar`, `ssxptar`, `ssyptar` | Dimensionless arm-local slopes | Reconstructed target-plane `dx/dz` and `dy/dz`, not mrad. |
+| `hsxptari`, `hsyptari`, `ssxptari`, `ssyptari` | Dimensionless arm-local slopes | Original transport target-plane `dx/dz` and `dy/dz`, not mrad. |
+| `hsytar`, `ssytar` | cm in the arm transport convention | Reconstructed target Y in each arm, not Hall vertex Z. |
+| `hsytari`, `ssytari` | cm in the arm transport convention | Original target-Y projections. In the canonical assignment the exporter uses `+target_z*sin(theta_e)` and `-target_z*sin(theta_h)`. |
+| `hsxfp`, `hsyfp`, `ssxfp`, `ssyfp` | cm, arm focal plane | Local focal-plane X and Y positions. |
+| `hsxpfp`, `hsypfp`, `ssxpfp`, `ssypfp` | Dimensionless, arm focal plane | Local focal-plane `dx/dz` and `dy/dz`, not mrad. |
+| `q` | GeV/c | Magnitude of reconstructed momentum transfer to the hadronic system. |
+| `nu` | GeV | Reconstructed energy transfer. |
+| `Q2` | GeV² (`c=1`) | Reconstructed negative squared four-momentum transfer. |
+| `W` | GeV/c² | Reconstructed invariant mass of the virtual-photon/target system. |
+| `epsilon` | Dimensionless | Reconstructed virtual-photon polarization parameter. |
+| `Em`, `Pm` | GeV and GeV/c, respectively | Reconstructed missing energy and missing-momentum magnitude. |
+| `thetapq`, `phipq` | radians, relative to the reconstructed `q` coordinate system | Hadron polar and azimuthal angles. |
+| `missmass` | GeV/c² | Missing mass using the struck-nucleon hypothesis (also called `W'` in the SIDIS export). |
+| `t` | GeV² (`c=1`) | Exported transfer in the SIMC `-(q-p_h)^2` sign convention. |
+| `fry` | cm | Negative of the SIMC target raster Y. Not the full vertex coordinate. |
+| `radphot` | GeV | SIMC radiative-photon quantity, not a third transported Geant photon. |
+| `pfermi` | GeV/c | Fermi-momentum magnitude signed by its direction along the vertex `q` axis. Not the magnitude of the longitudinal projection. |
+| `siglab` | Native SIMC laboratory differential cross section | `main%sigcc`. Exclusive/delta uses µb/(MeV sr²). The SIDIS model instead uses an electron energy/solid-angle and hadron energy/`cos(theta)`/azimuth density, not exclusive/delta units. |
+| `Weight` | Native SIMC event-weight convention | `main%weight` combines generator, model/selection, Jacobian and cross-section factors. It is not a standalone cross section, probability or Geant normalization. |
+| `decdist` | cm | Exported SIMC decay distance. |
+| `Mhadron` | MeV/c² | Exported final hadron mass `sqrt(Mh2_final)`. The exporter does not divide it by 1000. |
+| `phipqi` | radians, generated/main `q` frame | SIMC `main%phi_pq`, distinct from the reconstructed `phipq`. |
+| `xcal_gamma1`, `ycal_gamma1`, `xcal_gamma2`, `ycal_gamma2` | cm, SIMC calorimeter plane | SIMC photon projections, not crystal entries. A failed projection uses `-1e10`. |
+| `Egamma1`, `Egamma2` | MeV | Exported photon energies by SIMC slot. |
+| `Pgamma1x`, `Pgamma1y`, `Pgamma1z`, `Pgamma2x`, `Pgamma2y`, `Pgamma2z` | MeV/c, native SIMC momentum axes | Exported photon momenta. The mirrored axes are X down, Y beam-left, Z downstream, before the Geant mapping `(Py,-Px,Pz)`. |
+| `vtx_x`, `vtx_y`, `vtx_z` | cm, native SIMC target coordinates | Generated common vertex in X beam-right, Y up, Z downstream; unmodified on output. |
+| `sc_e_E` | MeV | Reconstructed scattered-electron energy from SIMC. The electron is not transported by this Geant program. |
+| `sc_e_Px`, `sc_e_Py`, `sc_e_Pz` | MeV/c, SIMC `recon%ue` components | Reconstructed electron momentum times the SIMC direction components, unmodified by Geant. |
+
+**10 additional exclusive/delta fields**
+
+| Exact field names | Units and reference | Meaning |
+| --- | --- | --- |
+| `mmnuc` | GeV/c² | Missing mass with the nuclear-target hypothesis, as distinct from `missmass`. |
+| `phad` | GeV/c | Reconstructed hadron momentum magnitude. |
+| `pmpar`, `pmper`, `pmoop` | GeV/c relative to reconstructed `q` and the reaction plane | Signed parallel component, perpendicular magnitude and signed out-of-plane component of missing momentum. |
+| `sigcm` | µb/(MeV² rad) in the current exclusive/delta model | Model center-of-mass `d²sigma/(dt dphi)`, not `siglab`. |
+| `pdotqhat` | GeV/c, vertex `q` axis | Projection of the Fermi momentum onto the vertex transfer direction. |
+| `Q2i` | GeV² (`c=1`) | Interaction-vertex `Q2`. |
+| `Wi` | GeV/c² | SIMC `main%W` (generated/main-system invariant mass). |
+| `ti` | GeV² (`c=1`) | SIMC `main%t` (generated/main transfer in the same sign convention). |
+
+**13 additional SIDIS fields**
+
+| Exact field names | Units and reference | Meaning |
+| --- | --- | --- |
+| `ppi` | GeV/c | Reconstructed pion momentum magnitude. |
+| `sigcent` | Same native SIDIS differential measure as `siglab` | `main%sigcent`, SIDIS model density evaluated at the central setting. |
+| `z`, `zi` | Dimensionless | Reconstructed and interaction-vertex hadron energy fractions, respectively. |
+| `pt2`, `pt2i` | (GeV/c)², relative to `q` | Reconstructed and interaction-vertex hadron transverse momentum squared, respectively. |
+| `xbj`, `xbji` | Dimensionless | Reconstructed and interaction-vertex Bjorken X, respectively. |
+| `thqi` | radians, relative to beam Z | Interaction-vertex direction of the momentum transfer, `acos(vertex%uq%z)`. |
+| `sighad` | GeV⁻² per rad in the current SIDIS model | Reduced fragmentation density, `dsigdz*b*exp(-b*pt2gev)/(2*pi)` in `semi_physics.f`. Not the laboratory or center-of-mass cross section. |
+| `jacobian`, `centjac` | MeV in the exporter convention | Event and central SIDIS model Jacobians, respectively (`main%davejac` and `main%johnjac`, each 1000 times the model Jacobian in GeV). |
+| `xfermi` | Dimensionless | Fermi-corrected Bjorken X from the active SIDIS model. Only its noncentral Fermi-enabled assignment has that physical interpretation. |
+
+### File-level ROOT metadata (not event branches)
+
+| Objects | ROOT type | Meaning |
+| --- | --- | --- |
+| `nps_replay_mode` | `TNamed` | `wf` or `pass2`. |
+| `nps_cluster_centroid_w0` | `TParameter<double>` | Dimensionless logarithmic centroid weight parameter. |
+| `nps_offline_2x2_threshold_gev` | `TParameter<double>` | GeV threshold on corrected 2x2 inputs. |
+| `geant_settings_csv`, `geant_simc_geometry` | `TNamed` | Original settings CSV path and selected exact geometry token. |
+| `geant_run`, `geant_run_min`, `geant_run_max` | `TParameter<int>` | Selected run number and inclusive settings range. |
+| `geant_nps_face_distance_cm` | `TParameter<double>` | Configured target-to-NPS physical face distance in cm, not an effective angle-reconstruction distance. |
+| `nps_depth_nbins` | `TParameter<int>` | Number of depth bins (40). |
+| `nps_depth_min_cm`, `nps_depth_max_cm`, `nps_depth_bin_width_cm` | `TParameter<double>` | Depth endpoints and uniform width in cm (0, 20.05, 0.50125 for the current crystals). |
+| `nps_depth_definition` | `TNamed` | Depth origin, approximation, profile units and missing-moment convention. |
+
+## Troubleshooting
+
+| Problem | Remedy |
+| --- | --- |
+| Modules, ROOT tools or shared libraries are unavailable | Repeat [environment setup](#environment-setup) and use `install/bin/DVCS` with matching ROOT/Geant4 versions. |
+| Build dependencies or reconstruction data are missing | Build `NPS_SOFT` first; resolve the reported analyzer/MySQL/Cairo dependency or missing dictionary/data file under [Installation and environment](#installation-and-environment). |
+| CMake rejects a directory | Configure from the root into `build/` and install into root `install/`, or use external directories. |
+| Reconstruction waits on database connections | Arrange network access to the NPS database; bundled initialization files are not an offline replacement. |
+| CSV cannot be read, run is unassigned or geometry conflicts | Use an accessible compatible CSV and an assigned exact run; `install/bin/DVCS --list-config` lists settings. |
+| Batch arguments are rejected | Supply replay mode and run/geometry; DVCS uses `--config-file`, SWIF2 uses `--config`. |
+| Input tree or branch types are incompatible | Compare the input with [SIMC input requirements](#simc-input-requirements) and obtain the matching exporter output. |
+| ROOT/PDF cannot be written | Use an existing writable output directory and distinct input/output names. A final PDF failure returns nonzero even if ROOT was saved; inspect the terminal or job log. |
+| Visualization does not open | Use a working display for `--vis`; headless runs use `--batch` and the detector PDF. |
+
+## Credits and contact
+
+The application builds on [Hao Huang's NPS simulation](https://github.com/hhuang-hep/NPS2023_Simulation)
+and uses the [Hall C SIMC framework](https://github.com/JeffersonLab/simc_gfortran)
+with a modified ROOT exporter.
+
+Avnish Singh, The Catholic University of America / Jefferson Lab Hall C NPS:
+[singhav@cua.edu](mailto:singhav@cua.edu), [singhav@jlab.org](mailto:singhav@jlab.org).

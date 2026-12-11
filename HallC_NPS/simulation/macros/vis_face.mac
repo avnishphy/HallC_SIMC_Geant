@@ -1,0 +1,12 @@
+# Orthogonal camera from the target side, aligned to the placed detector.
+/vis/viewer/set/autoRefresh false
+/vis/sceneHandler/attach DVCSFace
+/vis/viewer/set/viewpointVector {DVCS_FACE_NORMAL}
+/vis/viewer/set/upVector {DVCS_FACE_UP}
+/vis/viewer/set/lightsMove object
+/vis/viewer/set/lightsVector {DVCS_FACE_NORMAL}
+/vis/viewer/panTo 8 0 cm
+/vis/viewer/zoomTo 0.90
+/vis/viewer/set/autoRefresh true
+/vis/viewer/rebuild
+/vis/viewer/flush

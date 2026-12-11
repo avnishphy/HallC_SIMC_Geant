@@ -1,0 +1,7 @@
+pose,aperture_edge,model_local_x_mm,model_local_y_mm,model_local_z_mm,model_hall_x_mm,model_hall_y_mm,model_hall_z_mm,delta_x_nps_mm,delta_y_nps_mm,delta_z_nps_mm
+reference,front,-204.1525,0.0,-750.57,123.677338,0.0,696.291327,0.0,0.0,0.0
+reference,rear,-204.1525,0.0,643.89,367.548292,0.0,2069.260973,0.0,0.0,0.0
+target_yaw_less,front,-204.1525,0.0,-750.57,125.499798,0.0,695.965155,1.847076,0.0,0.126731
+target_yaw_less,rear,-204.1525,0.0,643.89,372.964339,0.0,2068.291644,5.4892,0.0,0.376622
+shift_in,front,-204.1525,0.0,-750.57,126.587311,0.0,695.561904,3.0,0.0,-0.0
+shift_in,rear,-204.1525,0.0,643.89,370.458265,0.0,2068.53155,3.0,0.0,-0.0

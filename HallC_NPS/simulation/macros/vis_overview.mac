@@ -1,0 +1,12 @@
+# Overview camera, with true placed detector solids and optional tracks.
+/vis/viewer/set/autoRefresh false
+/vis/sceneHandler/attach DVCSOverview
+/vis/viewer/set/viewpointVector 0.15 1 -0.15
+/vis/viewer/set/upVector 1 0 0
+/vis/viewer/set/lightsMove camera
+/vis/viewer/set/lightsVector 1 1 1
+/vis/viewer/panTo 0 0 cm
+/vis/viewer/zoomTo 1.05
+/vis/viewer/set/autoRefresh true
+/vis/viewer/rebuild
+/vis/viewer/flush

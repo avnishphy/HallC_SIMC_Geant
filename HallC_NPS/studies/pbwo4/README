@@ -1,0 +1,55 @@
+See the repository README for building from the root with studies enabled.
+Work from build/studies/pbwo4 to access the copied runtime macros.
+
+Use "./NPS" for visualization or "./NPS macros/mono_11GeV.mac" for the
+11 GeV electron beam setup. The simulation prompts for:
+-gap between the crystals (please set the value higher than 0. Otherwise, it will crash)
+-distance of the calorimeter from the target
+-center of the calorimeter angle from the beam-pipe
+-magnetic field "ON" "OFF" option (set field strength to "1" when you turn the field ON)
+-name of the output file (e.g. "test.root")
+-random seeds number #1, #2, #3
+
+Sequential visual stepping in the UI:
+- Run one event and inspect: `/run/beamOn 1`
+- Repeat `/run/beamOn 1` to advance event-by-event without restarting.
+
+The optical-photon(scintillation inside the crystals) generation is "ON", so the simulation is very slow.
+If you want them to be "OFF" you have to manually comment-out the optical photon physics in "source/src/PhysicsLists.cc"
+"#include "G4OpticalPhysics.hh"" and "fOptPhysicsList"
+--I know it is cumbersome and I will update it to be easily turn "ON" and "OFF"-able if needed in the future like magnetic field.
+
+
+
+20180709
+Using Bogdan's magnetic fields.
+Target Length : 10cm.
+
+20180719
+PhysicsList class has been changed from TestEm09's to B3's
+StepMax class is no more used(not has been used before)
+
+20180724
+Using FTFP_BERT physics list
+
+20180730
+target size changed 15cm, 5mm target cover
+
+20180801
+target size changed once more, 15cm length, 5cm diameter, 125um target cover
+Using physicslist from Hadr01.(hadron physics)
+
+20180814
+Reduce simulation time
+1. WorldMater : Air->Vacuum
+2. Kill track after detection.
+
+20190110
+Physical volumes always exist.
+Except sweeping magnet.
+Field ON  : sweeping magnet exist.
+Field OFF : no sweeping magnet. 
+
+20190121
+Size of the calo changed
+1116 --> 1080

@@ -1,0 +1,8 @@
+function(check_checkout_path source target allowed message_text)
+  get_filename_component(source_dir "${source}" REALPATH)
+  get_filename_component(target_dir "${target}" REALPATH)
+  string(FIND "${target_dir}/" "${source_dir}/" inside)
+  if(inside EQUAL 0 AND NOT target_dir STREQUAL "${source_dir}/${allowed}")
+    message(FATAL_ERROR "${message_text} External directories are also supported.")
+  endif()
+endfunction()

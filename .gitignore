@@ -1,6 +1,6 @@
 # Build directories
-HallC_NPS/DVCS_evt_gen/DVCS/build
-HallC_NPS/**/build*/
+/build/
+/install/
 .tmp/
 compile_commands.json
 
@@ -14,12 +14,18 @@ compile_commands.json
 *.d
 *.pcm
 *.rootmap
+__pycache__/
 
 # NPS_SOFT biglib products
 NPS_SOFT/lib/
 NPS_SOFT/obj/
 NPS_SOFT/*.a
 NPS_SOFT/*.so
+/NPS_SOFT/*Dict.cxx
+/NPS_SOFT/CMakeCache.txt
+/NPS_SOFT/CMakeFiles/
+/NPS_SOFT/initdata/mysql.conf
+.nps-db-credentials
 
 # Editor junk
 *~
