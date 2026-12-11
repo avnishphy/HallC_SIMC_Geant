@@ -503,18 +503,31 @@ libet.so:
 disp:disp.o libTGDVCS.so $(OBJS) $(DOBJS) swap_util.o swapped_intcpy.o evio.o
 	$(LD) $^ $(LIBS) $(ROOTGLIBS) -o $@ -L$(CODA)/Linux/lib/ -let
 
-TDVCSGlobal2.o:
-#	g++ $(INCLUDES) -c -fPIC TDVCSGlobal2.C
-	g++ $(INCLUDES) -c -fPIC TDVCSGlobal2.cxx
+TDVCSDB.o: NpsDbCredentials.h
+TDVCSGlobal2.o: TDVCSGlobal2h
 
-TDVCSGlobal2Dict.o : TDVCSGlobal2.o  TDVCSGlobalDict.cxx TDVCSGlobalDict.o
-#	rootcint -f TDVCSGlobal2Dict.cxx -c TDVCSGlobal2h TDVCSGlobal_LinkDef.h
-	rootcint -f TDVCSGlobal2Dict.cxx -c TDVCSGlobal2.h TDVCSGlobal_LinkDef.h
-	g++ -fPIC `root-config --cflags` -c TDVCSGlobal2Dict.cxx
-	g++ -shared `root-config --cflags` -o libTDVCSGlobal2.so TDVCSGlobal2.o TDVCSGlobal2Dict.o 
+$(OBJS): %.o: %.cxx %.h
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -MMD -MP -c $< -o $@
 
-biglib: $(OBJS) $(DOBJS) TDVCSGlobal2Dict.o TDVCSGlobal2.o
-	$(LD) $(LIBS) $(SOFLAGS) $(CXXFLAGS) -lmysqlclient -L  /usr/lib64/mysql/ $^ -o libDVCS.so
+%Dict.cxx %Dict_rdict.pcm &: %.h
+	rootcling -f $*Dict.cxx -c $<
+
+TDVCSGlobal2Dict.cxx TDVCSGlobal2Dict_rdict.pcm &: TDVCSGlobal2.h TDVCSGlobal_LinkDef.h
+	rootcling -f TDVCSGlobal2Dict.cxx -c $^
+
+$(DOBJS): %Dict.o: %Dict.cxx %Dict_rdict.pcm
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -MMD -MP -c $< -o $@
+
+-include $(OBJS:.o=.d) $(DOBJS:.o=.d)
+
+libTDVCSGlobal2.so: TDVCSGlobal2.o TDVCSGlobal2Dict.o
+	$(LD) $(SOFLAGS) $(CXXFLAGS) $^ $(LIBS) -o $@
+
+.PHONY: biglib
+biglib: libDVCS.so libTDVCSGlobal2.so
+
+libDVCS.so: $(OBJS) $(DOBJS)
+	$(LD) $(SOFLAGS) $(CXXFLAGS) $^ $(LIBS) -o $@
 
 
 ro: hrse_acceptance_maps2.o hrse.o

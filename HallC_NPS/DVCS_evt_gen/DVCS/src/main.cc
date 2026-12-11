@@ -5,6 +5,7 @@
 #include <vector>
 #include <iomanip> // for setw
 #include <cstdlib>
+#include <exception>
 
 // ROOT
 #include "TFile.h"
@@ -368,7 +369,6 @@ int main(int argc, char** argv)
 
     // ---------------- Histogram manager ----------------
     auto* histo = new HistoManager();
-    histo->Book(output_root, simc_path, simc_tree);
 
     // ---------------- RunAction ----------------
     auto* runAction = new RunAction(
@@ -381,8 +381,15 @@ int main(int argc, char** argv)
     runManager->SetUserAction(runAction);
 
     // ---------------- EventAction ----------------
-    auto* eventAction = new EventAction(runAction, histo, detector);
+    EventAction* eventAction = nullptr;
+    try {
+        eventAction = new EventAction(runAction, histo, detector);
+    } catch (const std::exception& error) {
+        std::cerr << "ERROR: cannot initialize NPS reconstruction: " << error.what() << "\n";
+        return 4;
+    }
     runManager->SetUserAction(eventAction);
+    histo->Book(output_root, simc_path, simc_tree);
 
     // ---------------- Primary generator ----------------
     auto* primary = new PrimaryGeneratorAction(

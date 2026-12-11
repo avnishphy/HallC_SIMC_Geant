@@ -35,10 +35,19 @@ SIMC must also be built and available (see below).
 
 ```bash
 cd NPS_SOFT
-make biglib
+make -B biglib
 ```
 
-This builds the calorimeter clustering, trigger, and reconstruction libraries.
+Build with GNU Make 4.3 or newer and the matching ROOT MySQL plugin. From the
+legacy checkout, the forced rebuild replaces any inherited reconstruction
+products. Use `legacy/v1` for maintenance and `v1.0` to identify the historical
+snapshot. Keep the legacy build in its own checkout.
+
+For direct runs and SWIF workers, put the authorized database username and
+password in `/group/nps/$USER/.nps-db-credentials` on separate lines, username
+first. The file must be owned by your account with mode `0600` or `0400`.
+Use `NPS_DB_CREDENTIALS_FILE` to select another private file for a direct run.
+Obtain replacements from the authorized database administrator after rotation.
 
 ### HallC_NPS Geant4 (DVCS Application)
 

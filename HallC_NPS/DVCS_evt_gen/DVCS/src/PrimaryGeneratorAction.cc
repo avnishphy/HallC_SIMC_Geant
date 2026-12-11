@@ -146,9 +146,6 @@ void PrimaryGeneratorAction::GeneratePrimaries(G4Event* event)
     simcEntryIdx++;
     const Long64_t thisEntry = entryToRead;
 
-    G4cout << "PrimaryGeneratorAction::GeneratePrimaries called for entry "
-           << thisEntry << " (simcEntryIdx now " << simcEntryIdx << ")" << G4endl;
-
     // ---- Momentum vectors (SIMC frame, SIMC provides MeV) ----
     // Convert MeV -> GeV for TLorentzVector storage.
     // TVector3 p1_nps_mev(Pgamma1x, Pgamma1y, Pgamma1z);
@@ -236,8 +233,4 @@ void PrimaryGeneratorAction::GeneratePrimaries(G4Event* event)
 
     event->AddPrimaryVertex(vertex);
 
-    // Debug print (momentum magnitudes in GeV)
-    G4cout << "  Produced two gammas: |p1|=" << L_phot1_final.Vect().Mag()
-           << " GeV, |p2|=" << L_phot2_final.Vect().Mag()
-           << " GeV, vertex(cm)=(" << vtx_x << "," << vtx_y << "," << vtx_z << ")" << G4endl;
 }

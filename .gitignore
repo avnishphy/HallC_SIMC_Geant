@@ -20,6 +20,8 @@ NPS_SOFT/lib/
 NPS_SOFT/obj/
 NPS_SOFT/*.a
 NPS_SOFT/*.so
+/NPS_SOFT/initdata/mysql.conf
+.nps-db-credentials
 
 # Editor junk
 *~
