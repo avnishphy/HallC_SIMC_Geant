@@ -448,8 +448,8 @@ At 2,000 written events a preview becomes available at the same-stem
 `.in-progress.pdf`. The final `.pdf` shows the completed event count. Shorter
 runs produce only a final report. A full atlas has 21 pages. When replacing
 an existing pair, DVCS retains the prior completed PDF until ROOT publication.
-If the final PDF fails, DVCS reports a nonzero status and the quarantine
-path for any prior PDF beside the directory containing the saved new ROOT.
+If the final PDF fails, DVCS reports a nonzero status and the location of
+any quarantined prior PDF. The new ROOT remains at its final path.
 
 ### ROOT schema scope and energy conventions
 

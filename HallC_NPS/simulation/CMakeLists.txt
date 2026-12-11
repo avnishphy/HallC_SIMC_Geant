@@ -54,7 +54,8 @@ target_compile_features(test_db_credentials PRIVATE cxx_std_17)
 target_include_directories(test_db_credentials PRIVATE "${NPS_SOFT_ROOT}")
 
 add_executable(test_output_publication EXCLUDE_FROM_ALL
-  tests/test_output_publication.cpp src/NpsSimulationReport.cc src/NpsDetectorDisplay.cc
+  tests/test_output_publication.cpp
+  src/NpsSimulationReport.cc src/NpsDetectorDisplay.cc src/dvcsGlobals.cc
 )
 target_compile_features(test_output_publication PRIVATE cxx_std_17)
 target_include_directories(test_output_publication PRIVATE include ${Geant4_INCLUDE_DIRS})
