@@ -35,6 +35,7 @@ if [[ "${1:-}" == "--run-one" ]]; then
   [[ -s "${simc_file}" ]] || { echo "Missing SIMC input: ${simc_file}" >&2; exit 21; }
 
   load_environment
+  unset NPS_DB_CREDENTIALS_FILE
   export NPS_SOFT="${runtime}/NPS_SOFT"
   export LD_LIBRARY_PATH="${NPS_SOFT}:${LD_LIBRARY_PATH:-}"
 

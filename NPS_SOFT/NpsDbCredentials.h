@@ -1,6 +1,7 @@
 #ifndef NPS_DB_CREDENTIALS_H
 #define NPS_DB_CREDENTIALS_H
 
+#include <cerrno>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
@@ -29,7 +30,7 @@ inline std::pair<std::string, std::string> Load()
     }
     struct stat info {};
     if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_uid != geteuid() ||
-        (info.st_mode & (S_IRWXG | S_IRWXO)) != 0) {
+        ((info.st_mode & 07777) != 0600 && (info.st_mode & 07777) != 0400)) {
         close(fd);
         throw std::runtime_error("the NPS database credentials file must be a regular file owned by "
                                  "this account with mode 0600 or 0400");
@@ -40,6 +41,7 @@ inline std::pair<std::string, std::string> Load()
         const auto count = read(fd, input + size, sizeof(input) - size);
         if (count == 0) break;
         if (count < 0) {
+            if (errno == EINTR) continue;
             close(fd);
             throw std::runtime_error("cannot read the protected NPS database credentials file");
         }
