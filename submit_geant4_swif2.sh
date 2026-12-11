@@ -192,16 +192,30 @@ cleanup() {
 trap cleanup EXIT
 
 load_environment
+build_soft="${tmp_dir}/NPS_SOFT"
+mkdir -p "${build_soft}/trigger"
+for source in "${NPS_SOFT_DIR}"/*.h "${NPS_SOFT_DIR}"/*.cxx \
+              "${NPS_SOFT_DIR}"/{Makefile,rules.make,TDVCSGlobal2h}; do
+  case "${source}" in *Dict.cxx|*Dict.h) continue ;; esac
+  cp -- "${source}" "${build_soft}/"
+done
+cp -- "${NPS_SOFT_DIR}/trigger/triggermap.h" "${build_soft}/trigger/"
+make -C "${build_soft}" -j "${NPS_GEANT4_BUILD_JOBS:-8}" biglib
 cmake -S "${DVCS_SOURCE}" -B "${tmp_dir}/build" \
-  -DNPS_SOFT_ROOT="${NPS_SOFT_DIR}" -DCMAKE_BUILD_TYPE=Release
+  -DNPS_SOFT_ROOT="${build_soft}" -DCMAKE_BUILD_TYPE=Release
 cmake --build "${tmp_dir}/build" --parallel "${NPS_GEANT4_BUILD_JOBS:-8}"
 
 runtime="${tmp_dir}/geant4_runtime"
 mkdir -p "${runtime}/bin" "${runtime}/NPS_SOFT" "${runtime}/config"
 cp "${tmp_dir}/build/DVCS" "${runtime}/bin/"
-cp "${NPS_SOFT_DIR}"/*.so "${runtime}/NPS_SOFT/"
-cp "${NPS_SOFT_DIR}"/*_rdict.pcm "${runtime}/NPS_SOFT/"
-cp -a "${NPS_SOFT_DIR}/initdata" "${runtime}/NPS_SOFT/"
+cp "${build_soft}"/{libDVCS.so,libTDVCSGlobal2.so} "${runtime}/NPS_SOFT/"
+cp "${build_soft}"/*_rdict.pcm "${runtime}/NPS_SOFT/"
+mkdir -p "${runtime}/NPS_SOFT/initdata"
+for data in arsbase.txt calogeom.txt caloparam.txt calocalib.txt dvcsgeom.txt refshape.txt sigma.txt pedfile.txt; do
+  source="${NPS_SOFT_DIR}/initdata/${data}"
+  [[ -f "${source}" && ! -L "${source}" ]] || { echo "Invalid runtime data file: ${source}" >&2; exit 6; }
+  cp -- "${source}" "${runtime}/NPS_SOFT/initdata/"
+done
 cp "${config_file}" "${runtime}/config/nps_simulation_kinematics.csv"
 git_dirty=no
 [[ -z "$(git -C "${SCRIPT_DIR}" status --porcelain)" ]] || git_dirty=yes

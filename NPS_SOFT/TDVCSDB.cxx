@@ -6,7 +6,9 @@
 #include "TDVCSDB.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include "/usr/include/mysql/mysql.h"
+#include "NpsDbCredentials.h"
+#include "TError.h"
+#include <memory>
 
 using namespace std;
 
@@ -19,118 +21,46 @@ ClassImp(TDVCSDB)
 ////////////////////////////////////////////////////////////////////////////////
 
 //_____________________________________________________________________________
+namespace {
+TSQLServer* ConnectDatabase(const TString& uri, TString& user)
+{
+  const auto credentials = NpsDbCredentials::Load();
+  user = credentials.first.c_str();
+  // ROOT's SQL driver can print the database username on a failed login.
+  // Use a value-free error message for this connection attempt.
+  struct RestoreRootErrorLevel {
+    int previous = gErrorIgnoreLevel;
+    ~RestoreRootErrorLevel() { gErrorIgnoreLevel = previous; }
+  } errorLevel;
+  gErrorIgnoreLevel = kFatal;
+  std::unique_ptr<TSQLServer> server(TSQLServer::Connect(uri.Data(), credentials.first.c_str(),
+                                                        credentials.second.c_str()));
+  if (!server || !server->IsConnected())
+    throw std::runtime_error("cannot connect to the NPS run database using the protected credentials file");
+  return server.release();
+}
+}
+
  TDVCSDB::TDVCSDB(const char* host, Int_t port, const char* user)
-{
-  TString connect="mysql://"; 
-  TString shost=host;
-  connect+=shost;
-  connect+=":";
-  connect+=port;
-  fUser=user;
+  : TDVCSDB(nullptr, host, port, user) {}
 
-  ///////////////////
-  //We ask user for password
-  ///////////////////
-  char line[100];
-  int i = 0, in;
-  cout<<"Type mysql password for user "<<user<<" : "<<endl;
-  system("stty -echo");
-  while ((in = getchar()) != '\n'){
-    line[i] = (char)in;
-    i++;
+ TDVCSDB::TDVCSDB(const char* db, const char* host, Int_t port, const char*)
+{
+  TString uri("mysql://");
+  uri += host;
+  uri += ":";
+  uri += port;
+  if (db && *db) {
+    uri += "/";
+    uri += db;
   }
-  line[i] = '\0';
-  system("stty echo");
-  //////////////////
-  fServer = TSQLServer::Connect(connect.Data(),fUser.Data(),line);
-  
+  fServer = ConnectDatabase(uri, fUser);
 }
 
-//_____________________________________________________________________________
- TDVCSDB::TDVCSDB(const char* db, const char* host, Int_t port, const char* user)
+ TDVCSDB::TDVCSDB(const char*, const char*, Int_t, const char*, const char*)
 {
-  TString connect="mysql://"; 
-  TString shost=host;
-  connect+=shost;
-  connect+="/"; 
-  TString sdb=db;
-  connect+=sdb;
-  fUser=user;
-  ///////////////////
-  //We ask user for password
-  ///////////////////
-  char line[100];
-  int i = 0, in;
-  cout<<"Type mysql password for user "<<user<<" : "<<endl;
-  system("stty -echo");
-  while ((in = getchar()) != '\n'){
-    line[i] = (char)in;
-    i++;
-  }
-  line[i] = '\0';
-  system("stty echo");
-  //////////////////
-  fServer = TSQLServer::Connect(connect.Data(),fUser.Data(),line);
-  
-}
-
-//_____________________________________________________________________________
- TDVCSDB::TDVCSDB(const char* db, const char* host, Int_t port, const char* user, const char* passwd)
-{
-  TString realhost;
-  MYSQL *connection,mysql;mysql_init(&mysql);
-  connection = mysql_real_connect(&mysql,"jmysql.jlab.org","dvcs","BE;3EECe","nps",3306,0,0);
-  if( connection != NULL ) {
-    realhost="jmysql.jlab.org";
-  }else{
-    connection = mysql_real_connect(&mysql,"127.0.0.1","munoz","","dvcs",3306,0,0);
-    if( connection != NULL ) {
-      realhost="127.0.0.1";
-    }else{
-    connection = mysql_real_connect(&mysql,"localhost","munoz","","dvcs",3306,0,0);
-    if( connection != NULL ){
-      realhost="localhost";
-    }else{
-      ////////////////////
-      // If error, we retry up to 5 times, with 30s delay
-      ////////////
-      for(Int_t i=0;i<5;i++){
-	cout<<"Retrying database connection "<<i<<endl;
-	gSystem->Exec("sleep 30");
-	connection = mysql_real_connect(&mysql,"jmysql.jlab.org","dvcs","BE;3EECe","nps",3306,0,0);
-	if( connection != NULL ) {
-	  realhost="jmysql.jlab.org";
-	  i=5;
-	}
-      }
-      ////////////////
-      if(!connection) cout<<"ERROR : No Database server found (condider doing a ssh tunnel to clrlpc.jlab.org)."<<endl;
-    }
-    }
-  }
-  
-  mysql_close(&mysql);
-  mysql_close(connection);
-
-  TString connect="mysql://"; 
-  //  TString shost=host;
-  connect+=realhost;
-  connect+=":3306/"; 
-  TString sdb=db;
-  // connect+=sdb;
-  // Force database to be dvcs2
-  connect+="nps";
-  fUser=user;
-  fServer = TSQLServer::Connect(connect.Data(),"dvcs","BE;3EECe");
-  if(!fServer){
-    for(Int_t i=0;i<5;i++){
-      cout<<"Retrying database connection "<<i<<endl;
-      gSystem->Exec("sleep 30");
-      fServer = TSQLServer::Connect(connect.Data(),"dvcs","BE;3EECe");
-      if(fServer) i=5;
-    }
-  }
-
+  // This reconstruction entry point has always used the shared run database.
+  fServer = ConnectDatabase("mysql://jmysql.jlab.org:3306/nps", fUser);
 }
 
 //_____________________________________________________________________________

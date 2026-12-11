@@ -766,7 +766,6 @@ void TARSBase::InitPedSigma(void)
     for(Int_t i=0;i<fNbChannels;i++){
       fgpedsigma2[i]=new Double_t[fNbSamples];
     }
-    //TSQLServer *db = TSQLServer::Connect("mysql://localhost/dvcs","carlos", "cebaF111");
     //    if(db==0) {
     //      cout<<"Pedestals sigmas successfully read from textfile"<<endl;
       TString pedsig(getenv("NPS_SOFT"));
