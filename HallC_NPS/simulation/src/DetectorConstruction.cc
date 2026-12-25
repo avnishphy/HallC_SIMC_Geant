@@ -370,15 +370,17 @@ void DetectorConstruction::DefineMaterials()
 
   G4Element* Si = new G4Element("Silicon", "Si", 14, 28.09*g/mole);
   fPMTmater = new G4Material("SiO2", 2.648*g/cm3, ncomponents=2);
-  fPMTmater -> AddElement(Si, fractionmass = 1./3.);
-  fPMTmater -> AddElement(O, fractionmass = 2./3.);
+  fPMTmater->AddElement(Si, natoms=1);
+  fPMTmater->AddElement(O, natoms=2);
 
   G4Element* C  = new G4Element("Carbon",    "C",   6, 12.01*g/mole);
   G4Element* H  = new G4Element("Hydrogen",  "H",   1, 1.008*g/mole);
   fWrapMater = new G4Material("VM2000", 1.38*g/cm3, ncomponents=3);
-  fWrapMater->AddElement(C, fractionmass=10./22.);
-  fWrapMater->AddElement(H, fractionmass=8./22.);
-  fWrapMater->AddElement(O, fractionmass=4./22.);
+  // Model VM2000 with the existing C10H8O4 repeat unit. Geant4 converts
+  // these atom counts to mass fractions using the element molar masses.
+  fWrapMater->AddElement(C, natoms=10);
+  fWrapMater->AddElement(H, natoms=8);
+  fWrapMater->AddElement(O, natoms=4);
 
   fPMTcoverMater = new G4Material("Al_cover", 2.70*g/cm3, ncomponents=1);
   fPMTcoverMater -> AddElement(Al, fractionmass = 1.);

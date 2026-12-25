@@ -338,6 +338,11 @@ the beam, including the 33.4 mm radius downstream hemisphere. LD2 retains
 its legacy 100 mm cylinder and 25 mm hemisphere. Legacy target/detector
 material override commands are disabled.
 
+The PMT glass model uses SiO2 at 2.648 g/cm^3. Both VM2000 wrap volumes
+use a C10H8O4 approximation at 1.38 g/cm^3. Geant4 derives mass fractions
+from atom counts. Earlier simulations used atomic fractions as mass
+fractions, which overstated the hydrogen content of the wrap.
+
 ### Energy scale, threshold and clustering
 
 [ReplayReconstruction.hh](HallC_NPS/simulation/include/ReplayReconstruction.hh)
