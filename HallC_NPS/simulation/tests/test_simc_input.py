@@ -1,6 +1,7 @@
 """Smoke-test the DVCS SIMC contract, using simple generated scratch trees."""
 import argparse
 from array import array
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -58,8 +59,10 @@ def check(executable, preflight_only=False):
             fixture(src, variant)
             result = subprocess.run(
                 [str(executable), str(src), "h10", str(count), str(out), "--batch",
-                 "--run", "4253", "--replay-mode", mode],
+                 "--run", "4253", *(["--avnish_wf_calibrated"] if mode == "avnish_wf_calibrated"
+                                    else ["--replay-mode", mode])],
                 cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                env=dict(os.environ, NPS_DB_CREDENTIALS_FILE=str(work / "missing-credentials")),
             )
             assert not list(work.glob(".geant-root-*")), result.stdout
             return result
@@ -79,14 +82,19 @@ def check(executable, preflight_only=False):
             print("DVCS SIMC schema preflight checks passed")
             return
 
-        good = run("valid")
-        assert good.returncode == 0, good.stdout
-        with ROOT.TFile.Open(str(out), "READ") as f:
-            tree = f.Get("nerd")
-            assert tree.GetEntries() == 1 and not tree.GetBranch("ancillary")
-            assert tree.GetLeaf("uint_value").GetTypeName() == "UInt_t"
-            tree.GetEntry(0)
-            assert tree.uint_value == 4_000_000_000
+        for mode in ("wf", "pass2", "avnish_wf_calibrated"):
+            good = run("valid", mode=mode)
+            assert good.returncode == 0, good.stdout
+            assert ("Target liquid z (mm) = -50 to 50, radius (mm) = 33.4, "
+                    "density (g/cm3) = 0.0708, cover = TargetCover_Al7075") in good.stdout, good.stdout
+            with ROOT.TFile.Open(str(out), "READ") as f:
+                assert f.Get("nps_replay_mode").GetTitle() == mode
+                assert f.Get("nps_cluster_centroid_w0").GetVal() == (3.6 if mode == "wf" else 4.)
+                tree = f.Get("nerd")
+                assert tree.GetEntries() == 1 and not tree.GetBranch("ancillary")
+                assert tree.GetLeaf("uint_value").GetTypeName() == "UInt_t"
+                tree.GetEntry(0)
+                assert tree.uint_value == 4_000_000_000
         previous = out.read_bytes(), pdf.read_bytes()
         for variant, diagnostic in (
             *schema_failures,
@@ -111,6 +119,6 @@ def check(executable, preflight_only=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--preflight-only", action="store_true", help="run the schema checks that precede database access")
+    parser.add_argument("--preflight-only", action="store_true", help="run only the schema checks")
     args = parser.parse_args()
     check(args.executable.resolve(), args.preflight_only)

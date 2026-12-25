@@ -122,7 +122,31 @@ TString  TCaloGeometry::fConfig;            // Config file
  
     //    InitPositions(geom);
     InitPositionsDB();
+    InitBlockTables();
+  }
+}
 
+//_____________________________________________________________________________
+ void TCaloGeometry::InitRegularGrid(Int_t columns, Int_t rows, Double_t pitch)
+{
+  if (fgIsInit) return;
+  fNX = columns;
+  fNY = rows;
+  fNBlocks = fNX*fNY;
+  fBlockXPos = new Float_t[fNBlocks];
+  fBlockYPos = new Float_t[fNBlocks];
+  for (Int_t block=0; block<fNBlocks; ++block) {
+    fBlockXPos[block] = (block/fNY)*pitch + pitch/2.;
+    fBlockYPos[block] = (block%fNY)*pitch + pitch/2.;
+  }
+  fCenterXPos = fNX*pitch/2.;
+  fCenterYPos = fNY*pitch/2.;
+  InitBlockTables();
+}
+
+//_____________________________________________________________________________
+ void TCaloGeometry::InitBlockTables(void)
+{
   fBlockX = new Int_t[fNX*fNY];            // X(Block Id)
   fBlockY = new Int_t[fNX*fNY];           // Y(Block Id)
   fBlockId = new Int_t * [fNX];        // Block Id(X,Y)
@@ -152,8 +176,6 @@ TString  TCaloGeometry::fConfig;            // Config file
     }
   FillNeighbourTables();
   fgIsInit=kTRUE;
-  }
-  
 }
 
 //____________________________________________________________________________

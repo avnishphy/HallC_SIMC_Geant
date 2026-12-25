@@ -106,10 +106,10 @@ class SwifPlanningTest(unittest.TestCase):
             writer.writeheader()
             writer.writerows(rows)
 
-    def plan(self, *args, dry=True, workflow="fixture", archive=None):
+    def plan(self, *args, dry=True, workflow="fixture", archive=None, replay=("--replay-mode", "wf")):
         command = ["bash", "-c", LAUNCHER, "test-launcher", str(self.repo / WRAPPER),
                    "--workflow", workflow, "--tar", str(archive or self.archive), "--config", str(self.config),
-                   "--output-dir", str(self.output), "--channel", "excl", "--replay-mode", "wf", *args]
+                   "--output-dir", str(self.output), "--channel", "excl", *replay, *args]
         if dry:
             command.append("--dry-run")
         return subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=40)
@@ -173,6 +173,14 @@ class SwifPlanningTest(unittest.TestCase):
         calls = [json.loads(line)[0] for line in self.calls.read_text().splitlines()]
         self.assertEqual(calls.count("make"), 1)
         self.assertNotIn("swif2", calls)
+
+    def test_avnish_replay_worker_argument(self):
+        self.before_build(self.plan("--avnish_wf_calibrated"), "only one replay mode")
+        completed = self.plan(dry=False, replay=("--avnish_wf_calibrated",))
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        job, = [call for call in calls if call[:2] == ["swif2", "add-job"]]
+        self.assertEqual(job[job.index("--run-one") + 7], "avnish_wf_calibrated")
 
     def test_stub_submission_references_snapshot_and_releases_no_paths(self):
         completed = self.plan(dry=False)

@@ -55,6 +55,7 @@ class TCaloGeometry : public TObject
 
   private:
 
+  void InitBlockTables(void);
   void FillNeighbourTables(void);
   void Reset(void);
 
@@ -65,6 +66,7 @@ class TCaloGeometry : public TObject
   virtual ~TCaloGeometry();
 
   void Init(const char*);                   // Read Geometry from file
+  void InitRegularGrid(Int_t columns, Int_t rows, Double_t pitch);
   void InitPositions(const char*);   
   void InitPositionsDB(void);   
   void SetRun(Int_t run) {fRun=run;}

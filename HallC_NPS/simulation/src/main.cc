@@ -82,11 +82,12 @@ void print_usage(const char* prog)
         << " <simc.root> [tree] [nEvents] [out.root] "
         << "[--batch] [--vis|--vis-single|--vis-seq] "
         << "[--config-file PATH] [--run RUN] [--geometry KinC_NAME]\n"
-        << "  [--replay-mode wf|pass2]\n"
+        << "  [--replay-mode wf|pass2|avnish_wf_calibrated | --avnish_wf_calibrated]\n"
         << "  " << prog << " --list-config [--config-file PATH]\n"
         << "\n"
-        << "  --replay-mode: select centroid convention (prompted if omitted interactively)\n"
-        << "  --batch      : no stdin; requires --replay-mode and --run or --geometry\n"
+        << "  --replay-mode: select clustering and centroid (prompted if omitted interactively)\n"
+        << "  --avnish_wf_calibrated: WF seed and growth rules, 2.15 cm, W0=4\n"
+        << "  --batch      : no stdin; requires a replay mode and --run or --geometry\n"
         << "Visualization options:\n"
         << "  --vis         : open detector overview, step events with /run/beamOn 1\n"
         << "  --vis-single  : run one event and open the NPS calorimeter face\n"
@@ -123,15 +124,9 @@ static void ConfigureMacroSearchPath(G4UImanager* uiManager, const char* invocat
 
 static void PrintReplayScope()
 {
-    std::cout << "\nReplay mode selects the cluster centroid convention only.\n"
-              << "  WF data clusters measured waveform pulses in separate timing windows "
-                 "and uses run-database block positions and physical face distance.\n"
-              << "  Pass2 data uses HCANA relative-timing clustering and its 2.16 cm grid.\n"
-              << "  The Pass2 pi0 analysis uses an effective distance for angles "
-                 "from raw centroids (e.g. 407 cm for run 4253).\n"
-              << "  Geant keeps its own clustering, zero-time pulses and [-5, +5] ns window, "
-                 "with the surveyed physical NPS face distance "
-              << dvcsGlobals::Calo_distance / CLHEP::cm << " cm in either mode.\n";
+    std::cout << "\nwf and pass2 use NPS_SOFT block filtering and clustering.\n"
+              << "avnish_wf_calibrated uses 2x2-qualified seeds and synchronous WF growth.\n"
+              << "All modes use zero-time Geant deposits and the same energy scale.\n";
 }
 
 static bool ExecuteFirstAvailableMacro(
@@ -196,6 +191,16 @@ int main(int argc, char** argv)
                 listConfig = true;
                 continue;
             }
+            if (a == "--avnish_wf_calibrated" || a == "--replay-mode") {
+                if (replayMode) {
+                    std::cerr << "ERROR: select only one replay mode.\n";
+                    return 1;
+                }
+                if (a == "--avnish_wf_calibrated") {
+                    replayMode = ReplayMode::AvnishWfCalibrated;
+                    continue;
+                }
+            }
             if (a == "--config-source" || a == "--config-file" || a == "--config-origin" ||
                 a == "--simc-origin" || a == "--output-label" || a == "--checkpoint-output" ||
                 a == "--run" || a == "--geometry" ||
@@ -243,7 +248,7 @@ int main(int argc, char** argv)
                 } else if (a == "--replay-mode") {
                     replayMode = ParseReplayMode(value);
                     if (!replayMode) {
-                        std::cerr << "ERROR: --replay-mode must be 'wf' or 'pass2'.\n";
+                        std::cerr << "ERROR: expected wf, pass2 or avnish_wf_calibrated.\n";
                         return 1;
                     }
                 } else {
@@ -313,7 +318,7 @@ int main(int argc, char** argv)
     }
 
     if (batch_mode && (!replayMode || (runNumber < 0 && geometry.empty()))) {
-        std::cerr << "ERROR: --batch requires --replay-mode wf|pass2 and --run RUN or --geometry NAME.\n";
+        std::cerr << "ERROR: --batch requires a replay mode and --run RUN or --geometry NAME.\n";
         return 1;
     }
 
@@ -387,10 +392,11 @@ int main(int argc, char** argv)
 
     PrintReplayScope();
     if (!replayMode) {
-        std::cout << "\nSelect calorimeter replay centroid convention:\n"
-                  << "  1. wf    (waveform database positions, W0=3.6)\n"
+        std::cout << "\nSelect calorimeter replay mode:\n"
+                  << "  1. wf    (2.15 cm waveform grid, W0=3.6)\n"
                   << "  2. pass2 (HCANA 2.16 cm grid, W0=4.0)\n"
-                  << "Selection [wf/pass2]: ";
+                  << "  3. avnish_wf_calibrated (WF clustering, 2.15 cm grid, W0=4.0)\n"
+                  << "Selection [wf/pass2/avnish_wf_calibrated]: ";
         std::string selectionLine;
         std::string selection;
         if (std::getline(std::cin, selectionLine)) {
@@ -398,13 +404,19 @@ int main(int argc, char** argv)
         }
         if (selection == "1") selection = "wf";
         if (selection == "2") selection = "pass2";
+        if (selection == "3") selection = "avnish_wf_calibrated";
         replayMode = ParseReplayMode(selection);
         if (!replayMode) {
-            std::cerr << "ERROR: select 'wf' or 'pass2', or pass --replay-mode.\n";
+            std::cerr << "ERROR: select wf, pass2 or avnish_wf_calibrated.\n";
             return 1;
         }
     }
-    std::cout << "NPS replay centroid mode: " << ReplayModeName(*replayMode)
+    if (*replayMode == ReplayMode::Waveform && (runNumber < 1500 || runNumber > 999999)) {
+        std::cerr << "ERROR: Hall C waveform geometry is documented for runs 1500-999999; selected "
+                  << runNumber << ".\n";
+        return 5;
+    }
+    std::cout << "NPS replay mode: " << ReplayModeName(*replayMode)
               << " (W0=" << ReplayCentroidW0(*replayMode)
               << ", offline 2x2 threshold " << kOffline2x2ThresholdGeV << " GeV)\n";
 
@@ -466,9 +478,7 @@ int main(int argc, char** argv)
     std::cout << "Calo_angle (rad)    : " << dvcsGlobals::Calo_angle << "\n";
     std::cout << "target_type          : " << dvcsGlobals::target_type << "\n";
     std::cout << "target_gen_proc_type : " << dvcsGlobals::target_gen_proc_type << "\n";
-    std::cout << "target_density       : " << dvcsGlobals::target_density << "\n";
-    std::cout << "target_offset        : " << dvcsGlobals::target_offset << "\n";
-    std::cout << "target_length        : " << dvcsGlobals::target_length << "\n";
+    // DetectorConstruction reports the placed cell. Legacy target globals stay zero.
     std::cout << "hit_HMS_CALO_flag    : " << dvcsGlobals::hit_HMS_CALO_flag << "\n";
     std::cout << "SM_field_flag        : " << dvcsGlobals::SM_field_flag << "\n";
     std::cout << "SM_field_str         : " << dvcsGlobals::SM_field_str << "\n";

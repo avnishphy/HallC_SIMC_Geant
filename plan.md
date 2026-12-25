@@ -1,5 +1,26 @@
 # DVCS companion PDF output contract
 
+## LH2 transport
+
+Use the [Loop 2 geometry](docs/survey/target_geometry/README.md) for LH2.
+The previous 100 mm cylinder plus a 25 mm cap extended the liquid beyond
+the nominal downstream end. Center the full 100 mm liquid path on the
+SIMC origin and include the cap in that length. Keep photon transport
+through the cell separate from SIMC luminosity and analysis density factors.
+LD2 retains its previous construction.
+
+## Crystal pitch and calibrated WF reconstruction
+
+Use the survey-supported 2.15 cm pitch for all transport modes. The former
+21.69 mm placement counted wrapping in addition to the full 1 mm spacing.
+Retain the legacy `wf` and `pass2` reconstruction conventions. The optional
+`--avnish_wf_calibrated` selects [WF clustering and centroids](README.md#energy-scale-threshold-and-clustering)
+on the same scaled deposits. Use its energy-ordered membership consistently
+for ROOT, ancestry matching, depth and PDF outlines. Shower depth enters
+photon reconstruction downstream.
+
+## Report publication
+
 - Keep all ROOT paths, objects and `nerd` branches unchanged. The companion
   report takes the ROOT basename with `.root` replaced by `.pdf`, or appends
   `.pdf` for other suffixes. Publish a separate `.in-progress.pdf` at the

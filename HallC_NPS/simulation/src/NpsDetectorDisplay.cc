@@ -2,6 +2,7 @@
 #include "dvcsGlobals.hh"
 
 #include "G4Box.hh"
+#include "G4Tubs.hh"
 #include "G4LogicalVolume.hh"
 #include "G4Polyline.hh"
 #include "G4Polyhedron.hh"
@@ -188,7 +189,13 @@ struct NpsDetectorDisplay::Impl {
             parts.push_back({solid, transform, Kind::Chamber});
         } else if (name == "Target_pos" || name == "TargetSphere_pos") {
             parts.push_back({solid, transform, Kind::Target});
-            if (name == "Target_pos") targetCenter = transform * G4Point3D();
+            if (name == "Target_pos") {
+                // The LH2 barrel center is half a cap radius upstream of the liquid midpoint.
+                const auto* barrel = dynamic_cast<const G4Tubs*>(solid);
+                const double dz = barrel && dvcsGlobals::target_type == 0
+                    ? 0.5 * barrel->GetOuterRadius() : 0.;
+                targetCenter = transform * G4Point3D(0., 0., dz);
+            }
         } else if (name.find("SweepingMagnet_") == 0) {
             parts.push_back({solid, transform, Kind::Sweeper});
         } else if (name == "SweepingMagnetic_pos") {

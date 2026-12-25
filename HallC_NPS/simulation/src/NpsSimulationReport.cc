@@ -302,7 +302,9 @@ void OverviewPage(cairo_t* cr, const Display::Geometry& geo,
                   std::optional<long long> finalRootEntries, std::size_t displayed)
 {
     const auto& s = m.settings;
-    const std::string replay = m.replay == ReplayMode::Waveform ? "Waveform (wf)" : "Pass2 (pass2)";
+    const bool avnish = m.replay == ReplayMode::AvnishWfCalibrated;
+    const std::string replay = avnish ? "avnish_wf_calibrated" :
+        (m.replay == ReplayMode::Waveform ? "Waveform (wf)" : "Pass2 (pass2)");
     Text(cr, kLeft, 42, "HALL C  |  GEANT4 + SIMC", 11.5, kMuted, true);
     Text(cr, kLeft, 78, "Simulation overview", 30., kInk, true);
     FittedText(cr, kLeft, 108, 700., s.geometry + "   |   Run " +
@@ -351,13 +353,14 @@ void OverviewPage(cairo_t* cr, const Display::Geometry& geo,
     });
     panel(kLeft + 2. * (panelWidth + 16.), "Cluster reconstruction", {
         {"Centroid W0", Fixed(ReplayCentroidW0(m.replay), 1)},
-        {"Block positions", m.replay == ReplayMode::Waveform ? "Run database" : "HCANA / 2.16 cm"},
-        {"2x2 filter threshold", Fixed(kOffline2x2ThresholdGeV, 1) + " GeV"},
-        {"Pulse time window", "-5 to +5 ns"},
+        {"Block positions", m.replay == ReplayMode::Pass2 ? "HCANA / 2.16 cm" : "Waveform / 2.15 cm"},
+        {avnish ? "2x2 seed threshold" : "2x2 filter threshold", Fixed(kOffline2x2ThresholdGeV, 1) + " GeV"},
+        {"Pulse time window", avnish ? "All simultaneous" : "-5 to +5 ns"},
         {"Energy multiplier", Fixed(kCaloEnergyScale, 2)}
     });
 
-    Text(cr, kLeft, 377., "NPS_SOFT grouping   |   All block pulses set to 0 ns   |   No additional PDF event selection", 12.);
+    Text(cr, kLeft, 377., std::string(avnish ? "WF seed and growth" : "NPS_SOFT grouping") +
+         "   |   All block pulses set to 0 ns   |   No additional PDF event selection", 12.);
     Text(cr, kLeft, 398., "Atlas colors: raw Geant4 deposit in MeV/crystal, before the reconstruction energy multiplier.", 12., kMuted);
     Text(cr, kLeft, 435., "Placed detector geometry", 16., kInk, true);
     OverviewView(cr, geo, {kLeft, 451, 1000, 329}, "Oblique detector view",

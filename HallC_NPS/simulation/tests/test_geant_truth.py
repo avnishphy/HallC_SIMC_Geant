@@ -58,6 +58,12 @@ def check(path):
                 z = getattr(row, f"phot{slot}_hit_z")
                 if hit:
                     assert lo <= z <= hi and math.isfinite(x) and math.isfinite(y)
+                    # Default placements have 2.15 cm pitch and 2.05 cm
+                    # sensitive width. A side entry touches a crystal wall.
+                    offset = max(abs(v % 2.15 - 1.075) for v in (x, y))
+                    assert offset <= 1.025 + 1.e-7
+                    if 0. < z < hi:
+                        close(offset, 1.025, abs_tol=1.e-7)
                     assert x != -999. and y != -999.
                     seen["front" if z == lo else "other_surface"] += 1
                 else:

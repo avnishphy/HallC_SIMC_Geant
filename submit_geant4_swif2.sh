@@ -20,12 +20,12 @@ load_environment() {
 
 print_replay_scope() {
   cat <<'EOF'
-Replay mode selects centroid convention only.
-  wf    : W0=3.6 and waveform run-database block positions.
+Replay mode selects clustering and centroid reconstruction.
+  wf    : W0=3.6 and the 2.15 cm waveform grid.
   pass2 : W0=4.0 and the 2.16 cm HCANA grid.
-Both modes keep Geant clustering and its timing model. Transport uses the
-surveyed physical NPS face distance from simc_configuration.csv, separate
-from the Pass2 effective distance used to reconstruct raw-centroid angles.
+  avnish_wf_calibrated : WF seed and growth rules, W0=4.0, 2.15 cm grid.
+All modes use zero-time deposits, the same energy multiplier and the
+surveyed physical NPS face distance from simc_configuration.csv.
 EOF
 }
 
@@ -56,8 +56,8 @@ if [[ "${1:-}" == "--run-one" ]]; then
     }
     checkpoint=(--checkpoint-output "${shared_pdf}")
   fi
-  [[ "${replay_mode}" == wf || "${replay_mode}" == pass2 ]] || {
-    echo "Worker requires replay mode wf or pass2" >&2; exit 2;
+  [[ "${replay_mode}" == wf || "${replay_mode}" == pass2 || "${replay_mode}" == avnish_wf_calibrated ]] || {
+    echo "Worker requires a valid replay mode" >&2; exit 2;
   }
 
   tar -xzf "${runtime_tar}" -C "${PWD}"
@@ -71,7 +71,6 @@ if [[ "${1:-}" == "--run-one" ]]; then
   (cd "${runtime}/config" && sha256sum -c SHA256SUMS)
 
   load_environment
-  unset NPS_DB_CREDENTIALS_FILE
   export NPS_SOFT="${runtime}/NPS_SOFT"
   export LD_LIBRARY_PATH="${NPS_SOFT}:${LD_LIBRARY_PATH:-}"
 
@@ -100,7 +99,8 @@ Usage: submit_geant4_swif2.sh [options]
   --geometry NAME        Select exactly one simc_geometry, e.g. KinC_x36_2p
   --run RUN              Select exact run in an inclusive CSV range
   --channel all|CHANNEL  all, excl, delta, or sidis (default: all)
-  --replay-mode wf|pass2 Calorimeter centroid convention (required off-terminal)
+  --replay-mode MODE     wf, pass2 or avnish_wf_calibrated (required off-terminal)
+  --avnish_wf_calibrated Shortcut for --replay-mode avnish_wf_calibrated
   --workflow NAME        SWIF workflow name (default: timestamped)
   --input-dir DIR        Override directory of CSV-listed SIMC ROOT files
   --config FILE          simc_configuration.csv path (default printed below)
@@ -145,7 +145,13 @@ while [[ $# -gt 0 ]]; do
     --geometry) geometry_arg="$2"; shift 2 ;;
     --run) run_arg="$2"; shift 2 ;;
     --channel) channel_arg="${2,,}"; shift 2 ;;
-    --replay-mode) replay_mode="$2"; shift 2 ;;
+    --replay-mode|--avnish_wf_calibrated)
+      [[ -z "${replay_mode}" ]] || { echo "Select only one replay mode" >&2; exit 2; }
+      if [[ "$1" == --replay-mode ]]; then
+        replay_mode="$2"; shift 2
+      else
+        replay_mode=avnish_wf_calibrated; shift
+      fi ;;
     --input-dir) input_dir="$2"; shift 2 ;;
     --config) config_file="$2"; shift 2 ;;
     --output-dir) output_dir="$2"; shift 2 ;;
@@ -164,11 +170,11 @@ done
 if [[ -z "${replay_mode}" && -t 0 ]]; then
   echo "Geant settings (simc_configuration.csv): ${config_file}"
   print_replay_scope
-  read -r -p "Select NPS replay centroid mode [wf/pass2]: " replay_mode || exit 2
+  read -r -p "Select NPS replay mode [wf/pass2/avnish_wf_calibrated]: " replay_mode || exit 2
 fi
 case "${replay_mode}" in
-  wf|pass2) ;;
-  *) echo "--replay-mode wf|pass2 is required" >&2; exit 2 ;;
+  wf|pass2|avnish_wf_calibrated) ;;
+  *) echo "Select wf, pass2 or avnish_wf_calibrated" >&2; exit 2 ;;
 esac
 [[ "${workflow}" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || {
   echo "Invalid workflow name: ${workflow}" >&2; exit 2;

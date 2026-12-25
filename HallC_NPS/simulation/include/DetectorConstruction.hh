@@ -124,11 +124,8 @@ private:
   G4LogicalVolume*   fLogicWindowClamp;
 
   G4double           fWindowThickness;
-  G4double           fTargetLength; 
+  G4double           fTargetLength;  // Full liquid length for LH2, legacy cylinder for LD2
   G4double           fTargetRadius;
-  G4double           fTargetCoverLength; 
-  G4double           fTargetCoverRadius;
-  G4double           fTargetWindowThickness;
   G4Material*        fTargetMater;
   G4LogicalVolume*   fLogicTarget;
   G4Material*        fTargetCoverMater;

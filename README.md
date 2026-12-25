@@ -3,8 +3,8 @@
 ## Project overview
 
 This framework models the Hall C Neutral Particle Spectrometer (NPS) response
-to SIMC-generated photon pairs. Geant4 transports the photons, `NPS_SOFT`
-reconstructs calorimeter clusters, and DVCS writes a ROOT tree (`nerd`) and a
+to SIMC-generated photon pairs. Geant4 transports the photons. DVCS
+reconstructs calorimeter clusters and writes a ROOT tree (`nerd`) and a
 companion detector PDF. The executable is named `DVCS`; the input sample selects
 exclusive, delta, or semi-inclusive deep-inelastic scattering (SIDIS) pi0 events.
 SIMC generation and downstream analysis belong to separate checkouts.
@@ -13,7 +13,7 @@ SIMC generation and downstream analysis belong to separate checkouts.
 | --- | --- | --- |
 | SIMC, in a separate checkout | Generate the reaction and its weights, vertices, photon momenta and spectrometer quantities; convert its event output to ROOT | Normally an `h10` tree |
 | `install/bin/DVCS`, here | Read that tree and transport **two primary photons per event** through Geant4 materials | Crystal energy deposits and photon-ancestry truth |
-| `NPS_SOFT`, here | Filter corrected block energies and form clusters; DVCS applies the selected centroid convention and writes the products | A `nerd` ROOT tree and a same-stem detector PDF |
+| DVCS reconstruction, here | Form clusters using NPS_SOFT or the calibrated WF spatial algorithm and compute centroids | A `nerd` ROOT tree and a same-stem detector PDF |
 | Downstream pi0 analysis, outside this checkout | Select photon pairs, apply analysis cuts/masks and smearing, and perform yield or cross-section normalization | Analysis-specific products |
 
 ## Contents
@@ -51,7 +51,8 @@ This repository includes `NPS_SOFT/`.
 | Build tools | Git, GNU Make >= 4.3, CMake >= 3.16, a C++17 compiler and POSIX/Linux tools |
 | Geant4 and ROOT | Geant4 11.2.1 with UI/visualization and runtime data; ROOT 6.30.04 with Core, RIO, Tree, Hist, Physics, dictionary tools and SQL support |
 | Cairo | Cairo PDF development files >= 1.16 and pkg-config (`cairo-pdf`) |
-| Reconstruction | ROOT MySQL runtime plugin and the site analyzer header `/work/hallc/nps/hosan/analyzer-1.5.22/src/THaEvent.h` with its required includes |
+| Reconstruction | Site analyzer header `/work/hallc/nps/hosan/analyzer-1.5.22/src/THaEvent.h` with its required includes |
+| Standalone database utilities | ROOT MySQL runtime plugin and authorized database access |
 | Farm submission | Python >= 3.9, SWIF2 client, Hall C production-account access, and shared input/output paths accessible to farm hosts |
 
 The analyzer include is hardcoded in [TDVCSGlobal.h](NPS_SOFT/TDVCSGlobal.h).
@@ -100,19 +101,17 @@ Move the whole `install/` prefix when relocating it. An existing `NPS_SOFT`
 environment value overrides bundled data; use `unset NPS_SOFT` to select the
 bundled data. ROOT, Geant4 and Cairo remain external runtime dependencies.
 
-**Both replay modes require live NPS run-database access.**
-[TCaloGeometry](NPS_SOFT/TCaloGeometry.cxx) reads run-dependent geometry through
-the [MySQL client](NPS_SOFT/TDVCSDB.cxx), normally from `jmysql.jlab.org:3306`,
-database `nps`. Bundled `initdata/` does not replace this database; arrange
-network/database access with site support before transport.
+All replay modes run in Geant4 without NPS database access or a credentials
+file, including on SWIF workers. The run and physical detector placement still
+come from the run-settings CSV. Standalone NPS_SOFT database utilities still
+require authorized database access.
 
-Put the authorized database username and password on two separate lines in
-`/group/nps/$USER/.nps-db-credentials`, with the username first. The file must
-be owned by your account with mode `0600` or `0400`. Direct runs can set
-`NPS_DB_CREDENTIALS_FILE` to a different private file. SWIF workers read the
-shared path under the executing account. `legacy/v1` uses the same file after
-rebuilding its reconstruction libraries. An authorized database administrator
-must rotate the historical credentials and provide replacements.
+The legacy `wf` centroid uses the Hall C 30-by-36 geometry defined by
+`/group/nps/hhuang/analysis/DVCS_NPS2023/DVCS_analysis/database/fillDB_blockpos.C`
+for runs 1500–999999, with 2.15 cm pitch and raw grid center (32.25, 38.70) cm.
+The configured production runs are within that range. Geant4 rejects legacy `wf`
+runs outside it. The bundled `calocalib.txt` supplies a unity factor for each
+of the 1080 simulated crystals. Geant4 supplies block energies directly.
 
 The default settings CSV is external to the installation:
 
@@ -144,9 +143,10 @@ prompts because the run and replay mode are supplied explicitly.
 
 - `h10` is the input tree; `4` selects its first four entries. Zero selects
   the entire tree.
-- `--run 4253` selects its CSV setting and exact reconstruction-database run.
-- `--replay-mode wf` selects the waveform centroid convention; `pass2` selects
-  the Pass2 convention; see [centroid conventions](#energy-scale-threshold-and-clustering).
+- `--run 4253` selects its exact run and CSV setting.
+- Use `--avnish_wf_calibrated` in place of `--replay-mode wf` for the
+  [calibrated WF clustering and centroid](#energy-scale-threshold-and-clustering).
+  Use a separate output path when comparing modes.
 
 The outputs are `/path/to/geant-outputs/run4253_wf.root` and
 `/path/to/geant-outputs/run4253_wf.pdf`. A successful rerun replaces the same
@@ -257,9 +257,10 @@ install/bin/DVCS SIMC.root [tree] [nEvents] [output.root] [options]
 | `tree` | Default `h10` |
 | `nEvents` | Default all; zero, negative values or values above the tree size select the whole input |
 | `output.root` | Default `geant_output.root`; parent directory must exist |
-| `--batch` | No prompts; requires `--replay-mode` and either `--run` or `--geometry` |
+| `--batch` | Requires a replay selection and either `--run` or `--geometry` |
 | `--run RUN`, `--geometry NAME` | Select/check the CSV setting; exact geometry example: `KinC_x60_4b` |
-| `--replay-mode wf\|pass2` | Select the centroid convention |
+| `--replay-mode MODE` | Select `wf`, `pass2` or `avnish_wf_calibrated` |
+| `--avnish_wf_calibrated` | Equivalent to `--replay-mode avnish_wf_calibrated` |
 | `--config-file FILE` | Override the settings CSV |
 | `--list-config` | List settings without input or transport |
 | `--vis`, `--vis-single`, `--vis-seq` | Optional detector overview, automatic single-event face, or manually stepped face |
@@ -282,7 +283,7 @@ its basename.
 | `--run RUN`, `--geometry NAME` | Restrict the setting; geometry tokens may omit `KinC_` |
 | `--kin TOKEN` | Master setting or exact geometry token; default `all` |
 | `--channel` | `all` (default), `excl`, `delta`, or `sidis` |
-| `--replay-mode` | `wf` or `pass2`; required off-terminal, prompted at a terminal |
+| `--replay-mode MODE` or `--avnish_wf_calibrated` | Same modes as DVCS. Choose one off-terminal. |
 | `--input-dir DIR`, `--output-dir DIR` | Input-directory override and output base; outputs have channel subdirectories |
 | `--events N`, `--tree NAME` | Default `-1` (all) and `h10`; events accepts only `-1` or a positive integer |
 | `--config FILE` | Override the CSV; direct DVCS instead calls this `--config-file` |
@@ -331,35 +332,45 @@ or pileup. Physics/UI overrides require separate assessment; the PDF physics
 summary describes application defaults.
 
 [DetectorConstruction](HallC_NPS/simulation/src/DetectorConstruction.cc) defines
-the placed materials, including PbWO4 crystals. Default target dimensions are
-**100 mm length** and **25 mm radius**, not CSV parameters. Select the CSV
-`LH2`/`LD2` target; legacy target/detector material override commands are disabled.
+the placed materials, including PbWO4 crystals. The CSV selects the target.
+The [LH2 cell](docs/survey/target_geometry/README.md) spans 100 mm along
+the beam, including the 33.4 mm radius downstream hemisphere. LD2 retains
+its legacy 100 mm cylinder and 25 mm hemisphere. Legacy target/detector
+material override commands are disabled.
 
 ### Energy scale, threshold and clustering
 
 [ReplayReconstruction.hh](HallC_NPS/simulation/include/ReplayReconstruction.hh)
-defines the **1.04** calorimeter multiplier and **0.2 GeV** offline 2x2 filter.
-Each crystal deposit is multiplied before writing `edep` in MeV and supplying
-block energies in GeV to `NPS_SOFT`. `TriggerSim(0.2)` selects clustering inputs
-using four-block sums; it is neither a per-block cut nor an event veto. The
+defines the **1.04** calorimeter multiplier and **0.2 GeV** offline 2x2 threshold.
+Each crystal deposit is multiplied once before writing `edep` in MeV and
+supplying block energies in GeV to the selected reconstruction. The
 threshold corresponds to about **0.1923 GeV** before scaling. The retained 4%
 compensation has no calibration derivation stored here; SIMC quantities and
 ancestry-tagged photon deposits remain unscaled.
 
-[EventAction](HallC_NPS/simulation/src/EventAction.cc) uses
-[TCaloEvent::DoClustering](NPS_SOFT/TCaloEvent.cxx) with zero-time block pulses
-and a **[-5,+5] ns** window in both modes. Only the logarithmic centroid
-convention changes, with weights `max(0, W0 + ln(E_block/E_cluster))`:
+[EventAction](HallC_NPS/simulation/src/EventAction.cc) uses one integrated
+deposit per crystal at zero time. In `wf` and `pass2`, NPS_SOFT filters the
+blocks with `TriggerSim(0.2)` and calls `DoClustering` with a [-5,+5] ns
+window. All modes use weights `max(0, W0 + ln(E_block/E_cluster))`.
 
 | Mode | W0 | Position reference |
 | --- | ---: | --- |
-| `wf` | 3.6 | `TCaloCluster::Analyze` with the selected run's database positions/center |
+| `wf` | 3.6 | `TCaloCluster::Analyze` with the Hall C waveform grid and 2.15 cm pitch |
 | `pass2` | 4.0 | Centered HCANA (Hall C analyzer) 2.16 cm grid |
+| `avnish_wf_calibrated` | 4.0 | Centered 2.15 cm grid with calibrated WF spatial clustering |
 
-Waveform data groups measured pulses in timing windows; Pass2 data applies
-hit/pulse selection and relative-time neighbor clustering. These Geant modes
-do not reproduce those complete replay algorithms or their efficiencies.
-Truth deposits and direct-entry coordinates are independent of centroid mode.
+[AvnishWfClustering.hh](HallC_NPS/simulation/include/AvnishWfClustering.hh)
+implements the simultaneous-pulse case of `src/pi0_calibration/wf_clustering.h`.
+Only local maxima reaching the inclusive 2x2 threshold seed showers. Growth
+uses all positive deposits in the eight-neighbor graph. Synchronous claims
+favor the larger seed energy, then the earlier WF row-major ID. Growth
+beyond 15 rounds or an undefined centroid fails the run. All clusters are
+saved in stable descending energy order, with member IDs mapped back to
+Geant for depth moments, photon matching and the report.
+
+The calibrated WF option selects clustering and centroid rules only. Geant
+does not apply experimental gain tables, photon response fits or timing cuts
+to its deposits. Truth deposits and direct entries are independent of mode.
 
 ### SIMC weights and downstream analysis
 
@@ -388,19 +399,19 @@ The detector has **30 columns by 36 rows**. Viewed from the target, detector
 ```text
 X = (14.5 - c) * pitchX
 Y = (r - 17.5) * pitchY
-pitch = 20.5 mm crystal + 2 * 0.095 mm wrapper + 1.0 mm gap = 21.69 mm
+pitch = 20.5 mm crystal + 2 * 0.095 mm wrapper + 0.81 mm clearance = 21.50 mm
 ```
 
 Direct truth-hit X/Y uses this physical placement. Pass2 centroids use
 **2.16 cm** in the same centered formulas, with HCANA column `29-c` and row
-`r`; WF centroids use run-database positions. A reconstruction or analysis-mask
+`r`; WF centroids use the Hall C waveform grid with a **2.15 cm** pitch. A reconstruction or analysis-mask
 pitch must not replace the transport pitch.
 
 ### Face distance, entry and shower depth
 
-Both modes transport at the CSV's **physical face distance**, e.g. **399.861 cm**
-for run 4253. The effective **407 cm** used downstream for Pass2 raw-centroid
-photon angles is a separate reconstruction assumption. Geant develops showers
+All modes transport at the CSV's **physical face distance**, e.g. **399.861 cm**
+for run 4253. Photon reconstruction applies the energy-dependent depth
+correction downstream to measured centroids. Geant develops showers
 in material, but its depth observables do not apply an angular correction or
 identify a fitted shower maximum.
 
@@ -459,7 +470,7 @@ branches, giving **111** or **114** respectively; other inputs may differ.
 Supported SIMC scalars retain their type/value; arbitrary objects and arrays
 are not mirrored. File metadata is separate from event branches.
 
-`edep` is corrected **MeV per crystal**, before the offline filter;
+`edep` is corrected **MeV per crystal**, before clustering;
 `phot{1,2}_Ecal` is raw **GeV per photon ancestry** across all crystals;
 `clust_E` is corrected reconstructed **GeV per cluster**. A cluster may mix
 both showers. These collections and scales must not be interchanged.
@@ -473,7 +484,7 @@ contribute energy without setting its hit flag.
 | Branches | ROOT type and shape | Units and reference | Meaning and missing values |
 | --- | --- | --- | --- |
 | `evtNb` | `Int_t` scalar | Geant event index | Zero-based within each Geant run. Can repeat across runs in a Geant4 visualization session. |
-| `edep` | `Double_t[1080]` | MeV per Geant block ID | Crystal energy integrated over depth, multiplied by 1.04 before the offline 2x2 input filter. A block with no deposit has zero. |
+| `edep` | `Double_t[1080]` | MeV per Geant block ID | Crystal energy integrated over depth, multiplied by 1.04 before clustering. A block with no deposit has zero. |
 | `geant_vtx_x_cm`, `geant_vtx_y_cm`, `geant_vtx_z_cm` | `Double_t` scalars | cm, signed Hall coordinates | Shared generated vertex on every valid event, regardless of either direct hit. +X is beam-left, +Y up and +Z downstream. The input-to-Hall mapping is `(-vtx_x, vtx_y, vtx_z)`. |
 | `phot{1,2}_hit` | `Bool_t` scalars | — | True if the original photon entered a sensitive crystal at any boundary. A secondary does not set this flag. |
 | `phot{1,2}_hit_x`, `phot{1,2}_hit_y` | `Double_t` scalars | cm, detector-local X/Y about the array center | First direct-entry coordinates from physical block placement and the crystal-local point. `-999` without a direct entry. |
@@ -481,7 +492,7 @@ contribute energy without setting its hit flag.
 | `phot{1,2}_Ecal` | `Double_t` scalars | Raw GeV in all crystals | Deposit tagged to this photon ancestry, before the 1.04 multiplier. `-999` only if there is neither direct entry nor positive tagged deposit. A direct hit without deposit has zero. |
 | `nClusters` | `Int_t` scalar | Count | Number of returned clusters, zero when none. The cluster vectors below are aligned in the same order and are empty when the count is zero. |
 | `clust_E` | `vector<Double_t>` | GeV | Reconstructed energy per cluster, using the 1.04-corrected block inputs. |
-| `clust_X`, `clust_Y` | `vector<Double_t>` | cm, reconstructed detector X/Y | Centroids per cluster in the selected replay convention (WF run-database positions or Pass2 centered grid). The no-positive-weight fallback is `-100000` for WF and `-100` for Pass2. |
+| `clust_X`, `clust_Y` | `vector<Double_t>` | cm, reconstructed detector X/Y | Both WF modes use 2.15 cm and Pass2 uses 2.16 cm. Undefined centroids fail calibrated WF reconstruction. Legacy `wf` and `pass2` use `-100000` and `-100` respectively. |
 | `clust_Size` | `vector<Int_t>` | Blocks | Number of members per returned cluster. |
 | `clust_z`, `clust_z_rms` | `vector<Double_t>` | cm from the sensitive front | Mean depth and RMS spread weighted by raw deposits across all blocks of each cluster. An undefined moment is `-999`. |
 | `phot{1,2}_clust_x`, `phot{1,2}_clust_y` | `Double_t` scalars | cm, same X/Y as the cluster vectors | X/Y of the ancestry-matched reconstructed cluster, or `-999` if unmatched. A matched value inherits its cluster's centroid convention and fallback. |
@@ -580,7 +591,7 @@ hadron tracking through SHMS. Units follow the modified SIMC exporter
 
 | Objects | ROOT type | Meaning |
 | --- | --- | --- |
-| `nps_replay_mode` | `TNamed` | `wf` or `pass2`. |
+| `nps_replay_mode` | `TNamed` | `wf`, `pass2` or `avnish_wf_calibrated`. |
 | `nps_cluster_centroid_w0` | `TParameter<double>` | Dimensionless logarithmic centroid weight parameter. |
 | `nps_offline_2x2_threshold_gev` | `TParameter<double>` | GeV threshold on corrected 2x2 inputs. |
 | `geant_settings_csv`, `geant_simc_geometry` | `TNamed` | Original settings CSV path and selected exact geometry token. |
@@ -595,9 +606,8 @@ hadron tracking through SHMS. Units follow the modified SIMC exporter
 | Problem | Remedy |
 | --- | --- |
 | Modules, ROOT tools or shared libraries are unavailable | Repeat [environment setup](#environment-setup) and use `install/bin/DVCS` with matching ROOT/Geant4 versions. |
-| Build dependencies or reconstruction data are missing | Build `NPS_SOFT` first; resolve the reported analyzer/MySQL/Cairo dependency or missing dictionary/data file under [Installation and environment](#installation-and-environment). |
+| Build dependencies or reconstruction data are missing | Build `NPS_SOFT` first and resolve the reported analyzer, ROOT, Cairo, dictionary or data dependency under [Installation and environment](#installation-and-environment). |
 | CMake rejects a directory | Configure from the root into `build/` and install into root `install/`, or use external directories. |
-| Reconstruction waits on database connections | Arrange network access to the NPS database; bundled initialization files are not an offline replacement. |
 | CSV cannot be read, run is unassigned or geometry conflicts | Use an accessible compatible CSV and an assigned exact run; `install/bin/DVCS --list-config` lists settings. |
 | Batch arguments are rejected | Supply replay mode and run/geometry; DVCS uses `--config-file`, SWIF2 uses `--config`. |
 | Input tree or branch types are incompatible | Compare the input with [SIMC input requirements](#simc-input-requirements) and obtain the matching exporter output. |

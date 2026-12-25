@@ -59,6 +59,7 @@
 
 #include "G4Box.hh"
 #include "G4Sphere.hh"
+#include "G4Ellipsoid.hh"
 #include "G4PVReplica.hh"
 #include "G4VisAttributes.hh"//coloring
 
@@ -156,12 +157,11 @@ DetectorConstruction::DetectorConstruction(G4double NPS_distance, G4double NPS_a
   fWindowClampHight = 20*inch;
   fWindowThickness = 0.020*inch;
 
-  // 0.132 mm is the average width of the entrance of all 3 cells
-  fTargetLength      = 100.*mm;//(129.759 - 29.759 + 50.)*mm; 
-  fTargetRadius      = 0.5*50.*mm;//20.179*mm;
-  fTargetCoverLength = (0.132 + 100.)*mm;//(5. + 129.759 - 29.759 + 50.)*mm; //(129.887 - 29.759 + 50.)*mm; 
-  fTargetCoverRadius = (0.132 + 0.5*50.)*mm;//(20.179 + 5.)*mm;//20.32*mm;
-  fTargetWindowThickness = 0.132*mm;//5.*mm;//0.128*mm;
+  // Loop 2: total liquid length includes the downstream hemisphere.
+  // Use the 66.8 mm exit aperture as the bore (docs/survey/target_geometry).
+  // Keep the legacy LD2 cylinder length and radius for the separate Loop 3.
+  fTargetLength = 100.*mm;
+  fTargetRadius = dvcsGlobals::target_type == 0 ? 33.4*mm : 25.*mm;
 
   fWindowInnerJoint1InnerRadius   = 0.5*0.846*inch;
   fWindowInnerJoint1OuterRadius   = 0.5*1.469*inch;
@@ -213,7 +213,7 @@ DetectorConstruction::DetectorConstruction(G4double NPS_distance, G4double NPS_a
   fWorld_Y = 2*1.5*2.1*4.1*m;
   fWorld_Z = 2*1.5*2.1*4.1*m;
 
-  gap = 1.0*mm;//gap between crystals
+  // Previous geometry: gap = 1.0*mm;  // 21.69 mm pitch including wraps
   fFrame_length = 20.*mm;//carbon frame length;
 
   field = field_input;
@@ -239,6 +239,9 @@ DetectorConstruction::DetectorConstruction(G4double NPS_distance, G4double NPS_a
   fCrystal_X = 20.5*mm;//PbWO4
   fCrystal_Y = 20.5*mm;//inside mother volume#5 with PMT
   fCrystal_Z = 200.5*mm;
+  // NPS surveys support a 2.15 cm center-to-center pitch. The 1 mm
+  // between crystal faces includes both wraps, leaving 0.81 mm clear.
+  gap = 21.5*mm - fCrystal_X - 2*fWrapThickness;
   
   fPMT_radius = 18.6*0.5*mm;
   fPMT_length = 88.*mm;
@@ -322,9 +325,18 @@ void DetectorConstruction::DefineMaterials()
     G4cout<<"DetectorConstruction, target type is liquid deuterium"<<G4endl;
     fTargetMater =  new G4Material("LD2",  1, 2.01*g/mole, 0.1638*g/cm3, kStateLiquid, 22*kelvin);
   }
-  //Target Cover Material Al
-  fTargetCoverMater =new G4Material("TargetCover", 2.70*g/cm3, ncomponents=1);
-  fTargetCoverMater -> AddElement(Al, 1);
+  if (targ_type == 0) {
+    // Nominal 7075 mass fractions (NASA Materials Data Handbook, 7075).
+    fTargetCoverMater = new G4Material("TargetCover_Al7075", 2.81*g/cm3, 5);
+    fTargetCoverMater->AddElement(Al, 0.900);
+    fTargetCoverMater->AddElement(nist->FindOrBuildElement("Zn"), 0.056);
+    fTargetCoverMater->AddElement(nist->FindOrBuildElement("Mg"), 0.025);
+    fTargetCoverMater->AddElement(nist->FindOrBuildElement("Cu"), 0.016);
+    fTargetCoverMater->AddElement(nist->FindOrBuildElement("Cr"), 0.003);
+  } else {
+    fTargetCoverMater = new G4Material("TargetCover", 2.70*g/cm3, 1);
+    fTargetCoverMater->AddElement(Al, 1);
+  }
 
   //Detector Material PbWO4
   G4Isotope *Pb204 = new G4Isotope("204Pb", 82, 204, 203.97*g/mole);
@@ -749,96 +761,65 @@ G4VPhysicalVolume* DetectorConstruction::ConstructVolumes()
   		    0,
   		    fCheckOverlaps);
 
-  // Target Cover & Target
-  //Target Cover //cylinder
-  G4Tubs* 
-    sTargetCover = new G4Tubs("TargetCover_sol",                                   //name
-			      0., fTargetCoverRadius, 0.5*fTargetCoverLength, 0.,twopi); //dimensions
+  // TGT-RPT-23-001 section 4.1, Loop 2. The windows are outside the
+  // liquid interval. Recompute the envelope after any pre-init UI changes.
+  const bool loop2 = dvcsGlobals::target_type == 0;
+  const G4double entrance = loop2 ? 0.150*mm : 0.132*mm;
+  const G4double wall = loop2 ? 0.219*mm : 0.132*mm;
+  const G4double tip = loop2 ? 0.191*mm : 0.132*mm;
+  const G4double barrel = loop2 ? fTargetLength - fTargetRadius : fTargetLength;
+  if (!(barrel > 0 && fTargetRadius > 0)) {
+    G4Exception("DetectorConstruction::ConstructVolumes", "InvalidTarget",
+                FatalException, "Target radius and cylindrical length must be positive.");
+    return nullptr;
+  }
+  const G4double outerRadius = fTargetRadius + wall;
+  const G4double coverLength = barrel + entrance;
+  const G4double joinZ = loop2 ? 0.5*fTargetLength - fTargetRadius : 0.5*coverLength;
 
+  // World +Z is chamber -Y. Both covers meet at the cap equator.
+  auto* xTargetRot = new G4RotationMatrix;
+  xTargetRot->rotateX(-90*degree);
+  auto* sTargetCover = new G4Tubs("TargetCover_sol", 0., outerRadius,
+                                  0.5*coverLength, 0., twopi);
+  fLogicTargetCover = new G4LogicalVolume(sTargetCover, fTargetCoverMater, "TargetCover_log");
+  new G4PVPlacement(xTargetRot, G4ThreeVector(0., 0.5*coverLength - joinZ, 0.),
+                    fLogicTargetCover, "TargetCover_pos", fLogicInnerChamber,
+                    false, 0, fCheckOverlaps);
 
-  fLogicTargetCover = new G4LogicalVolume(sTargetCover,           //shape
-					  fTargetCoverMater,              //material
-					  "TargetCover_log");                 //name
+  // Approximate the outer profile by a half ellipsoid. It matches the
+  // measured wall at the equator and the measured exit thickness on axis.
+  G4VSolid* sTargetCoverSphere;
+  if (loop2) {
+    sTargetCoverSphere = new G4Ellipsoid("TargetCoverSphere_sol", outerRadius,
+                                         outerRadius, fTargetRadius + tip,
+                                         0., fTargetRadius + tip);
+  } else {
+    sTargetCoverSphere = new G4Sphere("TargetCoverSphere_sol", 0., outerRadius,
+                                      0., twopi, 0., 0.5*pi);
+  }
+  auto* lTargetCoverSphere = new G4LogicalVolume(sTargetCoverSphere, fTargetCoverMater,
+                                                "TargetCoverSphere_log");
+  new G4PVPlacement(xTargetRot, G4ThreeVector(0., -joinZ, 0.), lTargetCoverSphere,
+                    "TargetCoverSphere_pos", fLogicInnerChamber, false, 0, fCheckOverlaps);
 
-  G4RotationMatrix *xTargetRot = new G4RotationMatrix;  // Rotates Y and Z axes only
-  xTargetRot->rotateX(-90*degree);                     // Rotate -90 degrees to reposition the target inside the chamber
+  auto* sTarget = new G4Tubs("Target_sol", 0., fTargetRadius, 0.5*barrel, 0., twopi);
+  fLogicTarget = new G4LogicalVolume(sTarget, fTargetMater, "Target_log");
+  new G4PVPlacement(nullptr, G4ThreeVector(0., 0., 0.5*entrance), fLogicTarget,
+                    "Target_pos", fLogicTargetCover, false, 0, fCheckOverlaps);
 
-  new G4PVPlacement(xTargetRot,
-  		    G4ThreeVector(0.*mm, 0.*mm, 0.*mm),
-  		    fLogicTargetCover,            //its logical volume
-  		    "TargetCover_pos",               //its name
-  		    fLogicInnerChamber,//its mother  volume
-  		    false,                 //no boolean operation
-  		    0,                     //copy number
-  		    fCheckOverlaps);       // checking overlaps 
+  auto* sTargetSphere = new G4Sphere("TargetSphere_sol", 0., fTargetRadius,
+                                     0., twopi, 0., 0.5*pi);
+  auto* lTargetSphere = new G4LogicalVolume(sTargetSphere, fTargetMater, "TargetSphere_log");
+  new G4PVPlacement(nullptr, G4ThreeVector(), lTargetSphere, "TargetSphere_pos",
+                    lTargetCoverSphere, false, 0, fCheckOverlaps);
 
-  //Target Cover //half sphere
-
-  G4Sphere*
-    sTargetCoverSphere = new G4Sphere("TargetCoverSphere_sol",
-				      0.,//radius_min
-				      fTargetCoverRadius,//radius_max
-				      0.,//starting Phi angle
-				      twopi,//ending Phi angle
-				      0.,//starting Theta angle
-				      0.5*pi);//ending Theta angle
-
-  G4LogicalVolume* lTargetCoverSphere = new G4LogicalVolume(sTargetCoverSphere,
-							    fTargetCoverMater,
-							    "TargetCoverSphere_log");
-
-  new G4PVPlacement(xTargetRot,
-  		    G4ThreeVector(0.*mm, -0.5*fTargetCoverLength, 0.*mm ),
-  		    lTargetCoverSphere,            //its logical volume
-  		    "TargetCoverSphere_pos",               //its name
-  		    fLogicInnerChamber,//its mother  volume
-  		    false,                 //no boolean operation
-  		    0,                     //copy number
-  		    fCheckOverlaps);       // checking overlaps 
-
-  //Target //cylinder
-  G4Tubs* 
-    sTarget = new G4Tubs("Target_sol",                                   //name
-			 0., fTargetRadius, 0.5*fTargetLength, 0.,twopi); //dimensions
-
-
-  fLogicTarget = new G4LogicalVolume(sTarget,           //shape
-				     fTargetMater,              //material
-				     "Target_log");                 //name
-  
-  new G4PVPlacement(0,                     //no rotation
-		    G4ThreeVector(0.*mm, 0.*mm, 0.5*fTargetWindowThickness),
-		    fLogicTarget,            //its logical volume
-		    "Target_pos",               //its name
-		    fLogicTargetCover,                     //its mother  volume
-		    false,                 //no boolean operation
-		    0,                     //copy number
-		    fCheckOverlaps);       // checking overlaps 
-
-  //Target //half sphere
-
-  
-  G4Sphere*
-    sTargetSphere = new G4Sphere("TargetSphere_sol",
-				 0.,//radius_min
-				 fTargetRadius,//radius_max
-				 0.,//starting Phi angle
-				 twopi,//ending Phi angle
-				 0.,//starting Theta angle
-				 0.5*pi);//ending Theta angle
-  
-  G4LogicalVolume* lTargetSphere = new G4LogicalVolume(sTargetSphere,
-						       fTargetMater,
-						       "TargetSphere_log");
-
-  new G4PVPlacement(0,                     //no rotation
-		    G4ThreeVector(0.*mm, 0.*mm, 0*mm),       //at (0,0,0)
-		    lTargetSphere,            //its logical volume
-		    "TargetSphere_pos",               //its name
-		    lTargetCoverSphere,                     //its mother  volume
-		    false,                 //no boolean operation
-		    0,                     //copy number
-		    fCheckOverlaps);       // checking overlaps 
+  const auto liquidStart = joinZ - 2.*sTarget->GetZHalfLength();
+  const auto liquidEnd = joinZ + sTargetSphere->GetOuterRadius();
+  G4cout << "Target liquid z (mm) = " << liquidStart/mm << " to " << liquidEnd/mm
+         << ", radius (mm) = " << sTarget->GetOuterRadius()/mm
+         << ", density (g/cm3) = " << fTargetMater->GetDensity()/(g/cm3)
+         << ", cover = " << fTargetCoverMater->GetName() << G4endl;
 
   //
   //beamline
@@ -2609,9 +2590,7 @@ G4VPhysicalVolume* DetectorConstruction::ConstructVolumes()
 
   void DetectorConstruction::PrintParameters()
   {
-    G4cout << "\n Target : Length = " << G4BestUnit(fTargetLength,"Length")
-	   << " Radius = " << G4BestUnit(fTargetRadius,"Length")  
-	   << " Material = " << fTargetMater->GetName();
+    G4cout << "\n Target material = " << fTargetMater->GetName();
     G4cout << "\n Detector : Length = " << G4BestUnit(fDetectorLength,"Length")
 	   << " Tickness = " << G4BestUnit(fDetectorThickness,"Length")  
 	   << " Material = " << fDetectorMater->GetName() << G4endl;          
@@ -2760,7 +2739,7 @@ G4VPhysicalVolume* DetectorConstruction::ConstructVolumes()
 
   G4double DetectorConstruction::GetCrystalPitchX() const
   {
-    // 20.5 mm crystal + two 0.095 mm wrapper layers + 1.0 mm gap = 21.69 mm.
+    // Use the same wrap and clear gap as the placed crystal cells.
     return fCrystal_X + 2*fWrapThickness + gap;
   }
 

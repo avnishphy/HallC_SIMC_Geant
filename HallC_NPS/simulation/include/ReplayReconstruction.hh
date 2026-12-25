@@ -7,17 +7,19 @@
 #include <optional>
 #include <string_view>
 
-enum class ReplayMode { Waveform, Pass2 };
+enum class ReplayMode { Waveform, Pass2, AvnishWfCalibrated };
 
 inline std::optional<ReplayMode> ParseReplayMode(std::string_view value)
 {
     if (value == "wf") return ReplayMode::Waveform;
     if (value == "pass2") return ReplayMode::Pass2;
+    if (value == "avnish_wf_calibrated") return ReplayMode::AvnishWfCalibrated;
     return std::nullopt;
 }
 
 inline const char* ReplayModeName(ReplayMode mode)
 {
+    if (mode == ReplayMode::AvnishWfCalibrated) return "avnish_wf_calibrated";
     return mode == ReplayMode::Waveform ? "wf" : "pass2";
 }
 
@@ -28,6 +30,7 @@ inline double ReplayCentroidW0(ReplayMode mode)
 
 inline constexpr double kOffline2x2ThresholdGeV = 0.2;
 inline constexpr double kCaloEnergyScale = 1.04;
+inline constexpr double kWaveformBlockPitchCm = 2.15;
 
 inline std::array<double, 2> Pass2BlockCenterCm(int blockId)
 {

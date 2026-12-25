@@ -1,6 +1,7 @@
 // EventAction.cc
 
 #include "EventAction.hh"
+#include "AvnishWfClustering.hh"
 #include "DetectorConstruction.hh"
 #include "NpsDetectorDisplay.hh"
 #include "NpsSimulationReport.hh"
@@ -30,7 +31,6 @@
 #include "TProcessID.h"
 
 #include <TRandom2.h>
-#include <TMath.h>
 #include <cmath>
 #include <iostream>
 #include <algorithm>
@@ -51,7 +51,7 @@ constexpr G4double kClusterTimeMaxNs = 5.;
 std::array<double, 2> ClusterCentroidCm(TCaloCluster& cluster, ReplayMode mode)
 {
     if (mode == ReplayMode::Waveform) {
-        // Keep the NPS_SOFT waveform centroid with run-dependent DB positions.
+        // Keep the NPS_SOFT waveform centroid with the Hall C waveform grid.
         Float_t usedW0 = 0.;
         cluster.Analyze(true, kClusterTimeMinNs, kClusterTimeMaxNs,
                         ReplayCentroidW0(mode), usedW0);
@@ -122,16 +122,17 @@ EventAction::EventAction(RunAction* run, HistoManager* histo,
     fFluxEne = 0.;
 
     G4int run_number = dvcsGlobals::run_number;
-    dvcs_evt = new TDVCSEvent(run_number);
-    calo_evt = new TCaloEvent(run_number);
+    // fillDB_blockpos.C populates the 30-by-36 waveform grid from run 1500.
+    // TCaloEvent and its clusters share this geometry. Pass2 uses the same
+    // neighbour tables, with its own positions for centroids.
+    if (fReplayMode != ReplayMode::AvnishWfCalibrated) {
+        TCaloBase(run_number).GetGeometry()->InitRegularGrid(30, 36, kWaveformBlockPitchCm);
+        calo_evt = new TCaloEvent(run_number);
+    }
 
     // initialize TLVs to zero
     L_calo_phot1.SetPxPyPzE(0,0,0,0);
     L_calo_phot2.SetPxPyPzE(0,0,0,0);
-
-    dvcs_evt->SetCaloEvent(calo_evt);
-    G4cout<<"Calorimeter distance (cm): "<<dvcs_evt->GetGeometry()->GetCaloDist()<<G4endl;
-    G4cout<<"Calorimeter angle (deg): "<<dvcs_evt->GetGeometry()->GetCaloTheta()*TMath::RadToDeg()<<G4endl;
 
     G4int target_gen_proc_type = dvcsGlobals::target_gen_proc_type;
     if( target_gen_proc_type == 0 || target_gen_proc_type == 1 || target_gen_proc_type ==2){
@@ -149,7 +150,6 @@ EventAction::EventAction(RunAction* run, HistoManager* histo,
 
 EventAction::~EventAction()
 {
-    if(dvcs_evt) { delete dvcs_evt; dvcs_evt = nullptr; }
     if(calo_evt) { delete calo_evt; calo_evt = nullptr; }
 }
 
@@ -312,7 +312,7 @@ void EventAction::EndOfEventAction(const G4Event* evt)
         if (fDetectorDisplay) fDetectorDisplay->ShowEvent(fSimcEntry, fEvtNb, rawDeposits);
     }
 
-    // 2) Fill TCaloEvent (per-block) — safe & consistent
+    // 2) Reconstruct clusters and associate their raw deposits.
     // --------------------------
     std::array<PhotonClusterMatch, 2> photonClusters{};
     std::vector<Double_t> clust_x;
@@ -321,7 +321,36 @@ void EventAction::EndOfEventAction(const G4Event* evt)
     std::vector<Int_t> clustSize;
     std::vector<double> clusterDepth, clusterWidth;
     NpsSimulationReport::Clusters reportClusters;
-    if (!calo_evt) {
+    // Keep all output vectors, raw depth moments, ancestry matches and PDF
+    // outlines in the order supplied by the selected reconstruction.
+    const auto storeCluster = [&](double energy, double x, double y, const std::vector<int>& blocks) {
+        clust_x.push_back(x);
+        clust_y.push_back(y);
+        clust_E.push_back(energy);
+        clustSize.push_back(static_cast<int>(blocks.size()));
+        if (collectReport) reportClusters.emplace_back(blocks.begin(), blocks.end());
+        std::array<double, 2> deposit{};
+        NpsDepthMoments depth;
+        for (int blockId : blocks) {
+            depth.Merge(B5HadCalorimeterSD::BlockDepth(blockId));
+            const auto blockDeposit = B5HadCalorimeterSD::PhotonBlockEdep(blockId);
+            deposit[0] += blockDeposit[0];
+            deposit[1] += blockDeposit[1];
+        }
+        clusterDepth.push_back(depth.Mean());
+        clusterWidth.push_back(depth.Rms());
+        ConsiderPhotonCluster(static_cast<int>(clust_x.size()) - 1, deposit, photonClusters);
+    };
+
+    if (fReplayMode == ReplayMode::AvnishWfCalibrated) {
+        try {
+            for (const auto& cl : AvnishWf::Reconstruct(fHadCalEdep))
+                storeCluster(cl.energyGeV, cl.xCm, cl.yCm, cl.blocks);
+        } catch (const std::exception& e) {
+            FailRun("SIMC entry " + std::to_string(fSimcEntry) + ": " + e.what());
+            return;
+        }
+    } else if (!calo_evt) {
         FailRun("SIMC entry " + std::to_string(fSimcEntry) + ": unavailable calorimeter reconstruction state");
         return;
     } else {
@@ -347,52 +376,33 @@ void EventAction::EndOfEventAction(const G4Event* evt)
             }
         }
 
-        // Apply the same offline 2x2 block filter before Geant clustering in
-        // both modes. This is not a per-block cut or an event veto.
+        // Legacy wf and pass2 filter blocks before clustering.
         calo_evt->TriggerSim(kOffline2x2ThresholdGeV);
         calo_evt->DoClustering(kClusterTimeMinNs, kClusterTimeMaxNs);
 
         const G4int Nb_clust = calo_evt->GetNbClusters();
+        std::vector<int> blocks;
         for (G4int ic = 0; ic < Nb_clust; ++ic) {
             TCaloCluster* cl = calo_evt->GetCluster(ic);
             if (!cl) continue;
             const auto centroid = ClusterCentroidCm(*cl, fReplayMode);
-            clust_x.push_back(centroid[0]);
-            clust_y.push_back(centroid[1]);
-            clust_E.push_back(cl->GetEnergy());   // energy in GeV (as returned by TCaloCluster)
-            clustSize.push_back(cl->GetClusSize());
-
-            if (Nb_clust >= 2 && hit_HMS) {
-                if (ic == 0) fHistoManager->SetCaloData1(clust_E.back(), centroid[0], centroid[1], clustSize.back());
-                if (ic == 1) fHistoManager->SetCaloData2(clust_E.back(), centroid[0], centroid[1], clustSize.back());
-            }
-
-            // Match scalars by shower history, after reconstruction and without
-            // changing cluster inputs or event vector order. Index the stored
-            // vectors so matched photons use exactly the same centroid.
-            std::array<double, 2> deposit{};
-            NpsDepthMoments depth;
-            if (collectReport) reportClusters.emplace_back();
+            blocks.clear();
             for (int ib = 0; ib < cl->GetClusSize(); ++ib) {
                 auto* block = cl->GetBlock(ib);
-                if (!block) continue;
-                const auto blockId = block->GetBlockNumber();
-                if (collectReport && blockId >= 0 && blockId < static_cast<int>(rawDeposits.size()))
-                    reportClusters.back().push_back(blockId);
-                depth.Merge(B5HadCalorimeterSD::BlockDepth(blockId));
-                const auto blockDeposit = B5HadCalorimeterSD::PhotonBlockEdep(blockId);
-                deposit[0] += blockDeposit[0];
-                deposit[1] += blockDeposit[1];
+                if (!block || block->GetBlockNumber() < 0 || block->GetBlockNumber() >= kNTotalBlocks) {
+                    FailRun("SIMC entry " + std::to_string(fSimcEntry) + ": invalid cluster member");
+                    return;
+                }
+                blocks.push_back(block->GetBlockNumber());
             }
-            clusterDepth.push_back(depth.Mean());
-            clusterWidth.push_back(depth.Rms());
-            ConsiderPhotonCluster(static_cast<int>(clust_x.size()) - 1, deposit, photonClusters);
+            storeCluster(cl->GetEnergy(), centroid[0], centroid[1], blocks);
         }
-
-        // send vectors to histogram manager for storage in ntuple
-        fHistoManager->SetClusters(clust_x, clust_y, clust_E, clustSize);
-
     }
+    if (clust_E.size() >= 2 && hit_HMS) {
+        fHistoManager->SetCaloData1(clust_E[0], clust_x[0], clust_y[0], clustSize[0]);
+        fHistoManager->SetCaloData2(clust_E[1], clust_x[1], clust_y[1], clustSize[1]);
+    }
+    fHistoManager->SetClusters(clust_x, clust_y, clust_E, clustSize);
 
     // --------------------------
     // 3) Per-photon SD info and fill photon ntuple

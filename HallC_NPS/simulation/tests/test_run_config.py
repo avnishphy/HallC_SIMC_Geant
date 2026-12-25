@@ -75,6 +75,18 @@ class RunConfigTest(unittest.TestCase):
         _, error = self.selection("--run", "4254", "--geometry", "KinC_b", expected=5)
         self.assertIn("uses KinC_a, not KinC_b", error)
 
+    def test_avnish_mode(self):
+        self.write_settings(assigned(4253, 4256))
+        short = ["--avnish_wf_calibrated"]
+        long = ["--replay-mode", "avnish_wf_calibrated"]
+        for options in (short, long):
+            log, _ = self.invoke(str(self.folder / "absent.root"), "--batch", "--run", "4253",
+                                 *options, expected=2)
+            self.assertIn("avnish_wf_calibrated (W0=4", log)
+        for options in (short + long, long + short):
+            _, error = self.invoke(*options, expected=1)
+            self.assertIn("only one replay mode", error)
+
     def test_interactive_prompt_names_authority(self):
         self.write_settings(assigned(4253, 4256))
         log, _ = self.invoke(str(self.folder / "not_present.root"), "--replay-mode", "pass2",

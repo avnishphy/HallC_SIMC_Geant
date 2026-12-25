@@ -150,7 +150,7 @@
 #include "G4ThreeVector.hh"
 
 #include "ReplayReconstruction.hh"
-#include "TDVCSEvent.h"
+#include "TCaloEvent.h"
 
 #include <TLorentzVector.h> // ROOT TLorentzVector
 #include <TVector3.h>
@@ -227,8 +227,7 @@ private:
     G4int fFluxPID;
     G4ThreeVector fPos;
 
-    TDVCSEvent* dvcs_evt;
-    TCaloEvent* calo_evt;
+    TCaloEvent* calo_evt = nullptr;
 
     G4bool    hit_HMS;
 

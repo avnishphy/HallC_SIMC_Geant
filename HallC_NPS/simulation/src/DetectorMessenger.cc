@@ -96,7 +96,7 @@ DetectorMessenger::DetectorMessenger(DetectorConstruction* Det)
 
   fDetectGapCmd =
        new G4UIcmdWithADoubleAndUnit("/DVCS/det/setGap",this);
-  fDetectGapCmd->SetGuidance("Set the gap between the crystals.");
+  fDetectGapCmd->SetGuidance("Set clearance between wrapped crystals (default 0.81 mm).");
   fDetectGapCmd->SetUnitCategory("Length");
   fDetectGapCmd->SetParameterName("choice",false);
   fDetectGapCmd->AvailableForStates(G4State_PreInit);
