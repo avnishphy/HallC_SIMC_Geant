@@ -86,7 +86,7 @@ void print_usage(const char* prog)
         << "  " << prog << " --list-config [--config-file PATH]\n"
         << "\n"
         << "  --replay-mode: select clustering and centroid (prompted if omitted interactively)\n"
-        << "  --avnish_wf_calibrated: WF seed and growth rules, 2.15 cm, W0=4\n"
+        << "  --avnish_wf_calibrated: WF seed and growth rules, 2.15 cm, W0=3.6, scale=1.022\n"
         << "  --batch      : no stdin; requires a replay mode and --run or --geometry\n"
         << "Visualization options:\n"
         << "  --vis         : open detector overview, step events with /run/beamOn 1\n"
@@ -126,7 +126,7 @@ static void PrintReplayScope()
 {
     std::cout << "\nwf and pass2 use NPS_SOFT block filtering and clustering.\n"
               << "avnish_wf_calibrated uses 2x2-qualified seeds and synchronous WF growth.\n"
-              << "All modes use zero-time Geant deposits and the same energy scale.\n";
+              << "All modes use zero-time Geant deposits.\n";
 }
 
 static bool ExecuteFirstAvailableMacro(
@@ -395,7 +395,7 @@ int main(int argc, char** argv)
         std::cout << "\nSelect calorimeter replay mode:\n"
                   << "  1. wf    (2.15 cm waveform grid, W0=3.6)\n"
                   << "  2. pass2 (HCANA 2.16 cm grid, W0=4.0)\n"
-                  << "  3. avnish_wf_calibrated (WF clustering, 2.15 cm grid, W0=4.0)\n"
+                  << "  3. avnish_wf_calibrated (WF clustering, 2.15 cm grid, W0=3.6, scale=1.022)\n"
                   << "Selection [wf/pass2/avnish_wf_calibrated]: ";
         std::string selectionLine;
         std::string selection;
@@ -418,6 +418,7 @@ int main(int argc, char** argv)
     }
     std::cout << "NPS replay mode: " << ReplayModeName(*replayMode)
               << " (W0=" << ReplayCentroidW0(*replayMode)
+              << ", scale=" << ReplayEnergyScale(*replayMode)
               << ", offline 2x2 threshold " << kOffline2x2ThresholdGeV << " GeV)\n";
 
     // Sweeping magnet remains disabled in this workflow; config files do not

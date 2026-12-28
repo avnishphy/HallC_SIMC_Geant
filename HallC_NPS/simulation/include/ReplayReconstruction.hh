@@ -25,11 +25,15 @@ inline const char* ReplayModeName(ReplayMode mode)
 
 inline double ReplayCentroidW0(ReplayMode mode)
 {
-    return mode == ReplayMode::Waveform ? 3.6 : 4.0;
+    return mode == ReplayMode::Pass2 ? 4.0 : 3.6;
 }
 
 inline constexpr double kOffline2x2ThresholdGeV = 0.2;
-inline constexpr double kCaloEnergyScale = 1.04;
+
+inline constexpr double ReplayEnergyScale(ReplayMode mode)
+{
+    return mode == ReplayMode::AvnishWfCalibrated ? 1.022 : 1.04;
+}
 inline constexpr double kWaveformBlockPitchCm = 2.15;
 
 inline std::array<double, 2> Pass2BlockCenterCm(int blockId)

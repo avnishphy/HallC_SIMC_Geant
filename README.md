@@ -346,12 +346,20 @@ fractions, which overstated the hydrogen content of the wrap.
 ### Energy scale, threshold and clustering
 
 [ReplayReconstruction.hh](HallC_NPS/simulation/include/ReplayReconstruction.hh)
-defines the **1.04** calorimeter multiplier and **0.2 GeV** offline 2x2 threshold.
-Each crystal deposit is multiplied once before writing `edep` in MeV and
-supplying block energies in GeV to the selected reconstruction. The
-threshold corresponds to about **0.1923 GeV** before scaling. The retained 4%
-compensation has no calibration derivation stored here; SIMC quantities and
-ancestry-tagged photon deposits remain unscaled.
+sets the mode-specific multiplier. Apply it once to raw MeV per crystal
+before the inclusive 0.2 GeV 2x2 test. Both `edep` and `clust_E` already
+include it. SIMC quantities, depth profiles and photon ancestry deposits
+remain unscaled.
+
+- `avnish_wf_calibrated` uses **1.022** and **W0 = 3.6**. The seed
+  threshold corresponds to about 195.69 MeV raw. See the
+  [calibration decision](plan.md#calibrated-wf-energy-scale).
+- Legacy `wf` and `pass2` retain **1.04** (about 192.31 MeV raw).
+  No calibration derivation for this legacy factor is stored here.
+- Historical `avnish_wf_calibrated` files with `nps_cluster_centroid_w0`
+  equal to 4.0 used 1.04. Reconstruct from raw deposits to change the
+  threshold acceptance and centroid. Rescaling stored clusters alone
+  cannot recover the new selection.
 
 [EventAction](HallC_NPS/simulation/src/EventAction.cc) uses one integrated
 deposit per crystal at zero time. In `wf` and `pass2`, NPS_SOFT filters the
@@ -362,7 +370,7 @@ window. All modes use weights `max(0, W0 + ln(E_block/E_cluster))`.
 | --- | ---: | --- |
 | `wf` | 3.6 | `TCaloCluster::Analyze` with the Hall C waveform grid and 2.15 cm pitch |
 | `pass2` | 4.0 | Centered HCANA (Hall C analyzer) 2.16 cm grid |
-| `avnish_wf_calibrated` | 4.0 | Centered 2.15 cm grid with calibrated WF spatial clustering |
+| `avnish_wf_calibrated` | 3.6 | Centered 2.15 cm grid with calibrated WF spatial clustering |
 
 [AvnishWfClustering.hh](HallC_NPS/simulation/include/AvnishWfClustering.hh)
 implements the simultaneous-pulse case of `src/pi0_calibration/wf_clustering.h`.
@@ -373,7 +381,7 @@ beyond 15 rounds or an undefined centroid fails the run. All clusters are
 saved in stable descending energy order, with member IDs mapped back to
 Geant for depth moments, photon matching and the report.
 
-The calibrated WF option selects clustering and centroid rules only. Geant
+The calibrated WF option selects the energy scale, clustering and centroid rules. Geant
 does not apply experimental gain tables, photon response fits or timing cuts
 to its deposits. Truth deposits and direct entries are independent of mode.
 
@@ -456,7 +464,7 @@ A matched cluster is not a downstream selected photon pair.
 The report contains simulation settings, detector geometry from three angles,
 and the first **2,000 written events** in 10x10 face grids, including empty
 events and outlines of **all reconstructed clusters**. Colors are raw,
-longitudinally integrated **MeV/crystal**, before the 1.04 multiplier or analysis
+longitudinally integrated **MeV/crystal**, before the replay multiplier or analysis
 masks. Full crystal member-ID lists are not saved in ROOT, so the exact outlines
 cannot be recreated from the tree alone.
 
@@ -489,14 +497,14 @@ contribute energy without setting its hit flag.
 | Branches | ROOT type and shape | Units and reference | Meaning and missing values |
 | --- | --- | --- | --- |
 | `evtNb` | `Int_t` scalar | Geant event index | Zero-based within each Geant run. Can repeat across runs in a Geant4 visualization session. |
-| `edep` | `Double_t[1080]` | MeV per Geant block ID | Crystal energy integrated over depth, multiplied by 1.04 before clustering. A block with no deposit has zero. |
+| `edep` | `Double_t[1080]` | MeV per Geant block ID | Crystal energy integrated over depth, scaled once for the selected replay mode before clustering. A block with no deposit has zero. |
 | `geant_vtx_x_cm`, `geant_vtx_y_cm`, `geant_vtx_z_cm` | `Double_t` scalars | cm, signed Hall coordinates | Shared generated vertex on every valid event, regardless of either direct hit. +X is beam-left, +Y up and +Z downstream. The input-to-Hall mapping is `(-vtx_x, vtx_y, vtx_z)`. |
 | `phot{1,2}_hit` | `Bool_t` scalars | — | True if the original photon entered a sensitive crystal at any boundary. A secondary does not set this flag. |
 | `phot{1,2}_hit_x`, `phot{1,2}_hit_y` | `Double_t` scalars | cm, detector-local X/Y about the array center | First direct-entry coordinates from physical block placement and the crystal-local point. `-999` without a direct entry. |
 | `phot{1,2}_hit_z` | `Double_t` scalars | cm from the actual sensitive front | Depth of that same first direct entry. The upstream face is snapped to zero within navigator tolerance, a side entry away from front/back has interior depth, and a back-face entry is at the active length. `-999` without a direct entry. Not Hall Z or shower depth. |
-| `phot{1,2}_Ecal` | `Double_t` scalars | Raw GeV in all crystals | Deposit tagged to this photon ancestry, before the 1.04 multiplier. `-999` only if there is neither direct entry nor positive tagged deposit. A direct hit without deposit has zero. |
+| `phot{1,2}_Ecal` | `Double_t` scalars | Raw GeV in all crystals | Deposit tagged to this photon ancestry, before the replay multiplier. `-999` only if there is neither direct entry nor positive tagged deposit. A direct hit without deposit has zero. |
 | `nClusters` | `Int_t` scalar | Count | Number of returned clusters, zero when none. The cluster vectors below are aligned in the same order and are empty when the count is zero. |
-| `clust_E` | `vector<Double_t>` | GeV | Reconstructed energy per cluster, using the 1.04-corrected block inputs. |
+| `clust_E` | `vector<Double_t>` | GeV | Reconstructed energy per cluster, using the scaled block inputs. |
 | `clust_X`, `clust_Y` | `vector<Double_t>` | cm, reconstructed detector X/Y | Both WF modes use 2.15 cm and Pass2 uses 2.16 cm. Undefined centroids fail calibrated WF reconstruction. Legacy `wf` and `pass2` use `-100000` and `-100` respectively. |
 | `clust_Size` | `vector<Int_t>` | Blocks | Number of members per returned cluster. |
 | `clust_z`, `clust_z_rms` | `vector<Double_t>` | cm from the sensitive front | Mean depth and RMS spread weighted by raw deposits across all blocks of each cluster. An undefined moment is `-999`. |
@@ -504,9 +512,9 @@ contribute energy without setting its hit flag.
 | `phot{1,2}_clust_z` | `Double_t` scalars | cm from the sensitive front | `clust_z` of the matched cluster, using all its member deposits, not just this photon's tagged part. `-999` if unmatched or undefined. |
 | `phot{1,2}_clustSize` | `Int_t` scalars | Blocks | Size of the matched cluster, or `-1` if unmatched. |
 | `edep_depth_mean_cm`, `edep_depth_rms_cm` | `Double_t` scalars | cm from the sensitive front | Raw energy-weighted mean depth and RMS spread over all crystal deposits. `-999` if none. |
-| `edep_depth_profile_mev` | `Float_t[40]` | Raw MeV per depth bin | Sum of all raw crystal deposits per bin, without the 1.04 multiplier. All zeros if none. |
+| `edep_depth_profile_mev` | `Float_t[40]` | Raw MeV per depth bin | Sum of all raw crystal deposits per bin, without the replay multiplier. All zeros if none. |
 | `phot{1,2}_edep_depth_mean_cm`, `phot{1,2}_edep_depth_rms_cm` | `Double_t` scalars | cm from the sensitive front | Raw energy-weighted mean depth and RMS spread for each photon ancestry, independent of its direct hit. `-999` if no tagged deposit. |
-| `phot{1,2}_edep_depth_profile_mev` | `Float_t[40]` | Raw MeV per depth bin | Raw deposits per bin for each photon ancestry, without the 1.04 multiplier. All zeros if no tagged deposit. |
+| `phot{1,2}_edep_depth_profile_mev` | `Float_t[40]` | Raw MeV per depth bin | Raw deposits per bin for each photon ancestry, without the replay multiplier. All zeros if no tagged deposit. |
 
 The depth estimator assigns positive step deposits to the midpoint of their
 pre/post endpoints in the pre-step crystal frame. Excursions within navigator

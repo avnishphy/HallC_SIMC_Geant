@@ -23,7 +23,7 @@ print_replay_scope() {
 Replay mode selects clustering and centroid reconstruction.
   wf    : W0=3.6 and the 2.15 cm waveform grid.
   pass2 : W0=4.0 and the 2.16 cm HCANA grid.
-  avnish_wf_calibrated : WF seed and growth rules, W0=4.0, 2.15 cm grid.
+  avnish_wf_calibrated : WF seed and growth rules, W0=3.6, scale=1.022, 2.15 cm grid.
 All modes use zero-time deposits, the same energy multiplier and the
 surveyed physical NPS face distance from simc_configuration.csv.
 EOF

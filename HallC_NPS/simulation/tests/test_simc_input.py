@@ -89,7 +89,7 @@ def check(executable, preflight_only=False):
                     "density (g/cm3) = 0.0708, cover = TargetCover_Al7075") in good.stdout, good.stdout
             with ROOT.TFile.Open(str(out), "READ") as f:
                 assert f.Get("nps_replay_mode").GetTitle() == mode
-                assert f.Get("nps_cluster_centroid_w0").GetVal() == (3.6 if mode == "wf" else 4.)
+                assert f.Get("nps_cluster_centroid_w0").GetVal() == (4. if mode == "pass2" else 3.6)
                 tree = f.Get("nerd")
                 assert tree.GetEntries() == 1 and not tree.GetBranch("ancillary")
                 assert tree.GetLeaf("uint_value").GetTypeName() == "UInt_t"

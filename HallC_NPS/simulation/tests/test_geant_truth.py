@@ -12,6 +12,12 @@ def close(x, y, **kwargs):
 def check(path):
     with ROOT.TFile.Open(path, "READ") as f:
         tree = f.Get("nerd")
+        # Historical calibrated WF files used W0=4 and the legacy multiplier.
+        mode = f.Get("nps_replay_mode").GetTitle()
+        w0 = f.Get("nps_cluster_centroid_w0").GetVal()
+        scale = {("wf", 3.6): 1.04, ("pass2", 4.): 1.04,
+                 ("avnish_wf_calibrated", 4.): 1.04,
+                 ("avnish_wf_calibrated", 3.6): 1.022}[(mode, w0)]
         for slot in (1, 2):
             for removed in ("vx", "vy", "vz", "hit_front"):
                 assert not tree.GetBranch(f"phot{slot}_{removed}")
@@ -32,7 +38,7 @@ def check(path):
             assert len(clusters) == row.nClusters == len(row.clust_z) == len(row.clust_z_rms)
             for _, _, _, depth, rms in clusters:
                 assert lo <= depth <= hi and 0. <= rms <= hi / 2.
-            for stem, energy in (("edep", sum(row.edep) / 1.04),
+            for stem, energy in (("edep", sum(row.edep) / scale),
                                  ("phot1_edep", max(0., row.phot1_Ecal) * 1000.),
                                  ("phot2_edep", max(0., row.phot2_Ecal) * 1000.)):
                 mean = getattr(row, f"{stem}_depth_mean_cm")

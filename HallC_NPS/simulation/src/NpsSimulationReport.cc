@@ -356,7 +356,7 @@ void OverviewPage(cairo_t* cr, const Display::Geometry& geo,
         {"Block positions", m.replay == ReplayMode::Pass2 ? "HCANA / 2.16 cm" : "Waveform / 2.15 cm"},
         {avnish ? "2x2 seed threshold" : "2x2 filter threshold", Fixed(kOffline2x2ThresholdGeV, 1) + " GeV"},
         {"Pulse time window", avnish ? "All simultaneous" : "-5 to +5 ns"},
-        {"Energy multiplier", Fixed(kCaloEnergyScale, 2)}
+        {"Energy multiplier", Fixed(ReplayEnergyScale(m.replay), avnish ? 3 : 2)}
     });
 
     Text(cr, kLeft, 377., std::string(avnish ? "WF seed and growth" : "NPS_SOFT grouping") +

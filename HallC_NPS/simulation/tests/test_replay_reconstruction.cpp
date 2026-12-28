@@ -11,7 +11,9 @@ int main()
     assert(pass2 && ReplayCentroidW0(*pass2) == 4.0);
     const auto avnish = ParseReplayMode("avnish_wf_calibrated");
     assert(avnish && *avnish == ReplayMode::AvnishWfCalibrated);
-    assert(ReplayCentroidW0(*avnish) == 4.);
+    assert(ReplayCentroidW0(*avnish) == 3.6);
+    assert(ReplayEnergyScale(*avnish) == 1.022);
+    assert(ReplayEnergyScale(*wf) == 1.04 && ReplayEnergyScale(*pass2) == 1.04);
     assert(ParseReplayMode(ReplayModeName(*avnish)) == avnish);
     assert(!ParseReplayMode(""));
     assert(!ParseReplayMode("analysis-mode"));
@@ -45,6 +47,14 @@ int main()
         assert(close(one[0].yCm, (row - 17.5) * 2.15));
         mev[id(col, row)] = 0.;
     }
+    // Raw 195 MeV would pass with the old 1.04 or double scaling.
+    mev[0] = 195. * ReplayEnergyScale(*avnish);
+    assert(AvnishWf::Reconstruct(mev).empty());
+    mev[0] = 196. * ReplayEnergyScale(*avnish);
+    const auto scaled = AvnishWf::Reconstruct(mev);
+    assert(scaled.size() == 1 && close(scaled[0].energyGeV, .200312));
+    mev[0] = 0.;
+
     // No wrap at row edges. Two subthreshold blocks can qualify a seed
     // together, and growth retains the low-energy tail beyond the square.
     mev[id(29, 0)] = 150.;
@@ -55,8 +65,8 @@ int main()
     const auto tail = AvnishWf::Reconstruct(mev);
     assert(tail.size() == 1 && tail[0].blocks.size() == 3);
     assert(close(tail[0].energyGeV, .22));
-    const double a = 4. + std::log(150./220.), b = 4. + std::log(60./220.);
-    const double c = 4. + std::log(10./220.);
+    const double a = 3.6 + std::log(150./220.), b = 3.6 + std::log(60./220.);
+    const double c = 3.6 + std::log(10./220.);
     assert(close(tail[0].xCm, 2.15 * (14.5*a + 13.5*b + 12.5*c) / (a+b+c)));
 
     // A simultaneous claim favors the stronger seed, then WF order.

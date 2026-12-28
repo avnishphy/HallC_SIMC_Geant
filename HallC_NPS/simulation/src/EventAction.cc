@@ -279,7 +279,7 @@ void EventAction::EndOfEventAction(const G4Event* evt)
         }
         G4double eDep = hit->GetEdep();           // Geant4 energy units (MeV)
         G4int PID = hit->GetPID();
-        fHadCalEdep[i] = eDep * kCaloEnergyScale; // corrected MeV written to edep[]
+        fHadCalEdep[i] = eDep * ReplayEnergyScale(fReplayMode); // scale once before the 2x2 test
         fPID[i] = PID;
 
         CrystalCoverHit* CChit = nullptr;
@@ -357,16 +357,10 @@ void EventAction::EndOfEventAction(const G4Event* evt)
         // Clear previous event contents (TCaloEvent keeps state across events)
         calo_evt->Clear();
 
+        // Use the same corrected MeV as edep[] and convert to GeV for NPS_SOFT.
         const G4int kNTotalBlocks = 1080;
-        // Fill blocks 0..1079. If hcHC doesn't contain that many entries, treat missing blocks as zero energy.
         for (G4int ib = 0; ib < kNTotalBlocks; ++ib) {
-            G4double eDep_mev = 0.0;
-            if (static_cast<size_t>(ib) < nCrystalsSim) {
-                B5HadCalorimeterHit* hit = (*hcHC)[ib];
-                if (hit) eDep_mev = hit->GetEdep();
-            }
-            // NPS_SOFT receives corrected GeV, so trigger and clust_E use same scale.
-            G4double energy_GeV = eDep_mev * kCaloEnergyScale * 1e-3;
+            const G4double energy_GeV = fHadCalEdep[ib] * 1e-3;
 
             // Add block and populate
             TCaloBlock* block = calo_evt->AddBlock(ib);

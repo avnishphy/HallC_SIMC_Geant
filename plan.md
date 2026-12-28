@@ -15,9 +15,31 @@ Use the survey-supported 2.15 cm pitch for all transport modes. The former
 21.69 mm placement counted wrapping in addition to the full 1 mm spacing.
 Retain the legacy `wf` and `pass2` reconstruction conventions. The optional
 `--avnish_wf_calibrated` selects [WF clustering and centroids](README.md#energy-scale-threshold-and-clustering)
-on the same scaled deposits. Use its energy-ordered membership consistently
+for simulated crystal deposits. Use its energy-ordered membership consistently
 for ROOT, ancestry matching, depth and PDF outlines. Shower depth enters
 photon reconstruction downstream.
+
+## Calibrated WF energy scale
+
+On 2026-12-28 we selected **1.022** for `avnish_wf_calibrated` at
+**W0 = 3.6**. Use a constant multiplier on raw crystal energies before
+clustering and retain the 200 MeV 2x2 seed threshold. Keep the existing
+downstream shower-depth correction. This replaces the 1.020 scan baseline and the
+previous 1.04 and W0 = 4.0 calibrated WF implementation. See the
+[replay settings](README.md#energy-scale-threshold-and-clustering).
+
+The scan varied the factor from 1.000 to 1.030 in steps of 0.001.
+We averaged the per-setting medians equally over 13 settings using
+9,890 simulated pion pairs accepted at every factor. At 1.022 the
+pi0 mass was closest to nominal (134.988 MeV versus 134.977 MeV).
+This factor also minimized the RMS of median single-photon energy biases
+(0.297% across 20 energies from 0.5 to 10 GeV at 3, 3.5, 4 and 6 m).
+
+The tradeoff is a +0.309% median photon energy bias in the pion sample.
+The median absolute photon error rose from 0.710% at 1.020 to 0.800%
+at 1.022. Relative mass resolution stayed near 1.53%. The mass also
+depends on the opening angle, so agreement alone cannot establish the
+absolute photon energy scale.
 
 ## Report publication
 

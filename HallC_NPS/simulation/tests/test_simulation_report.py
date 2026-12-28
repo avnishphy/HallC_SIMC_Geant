@@ -22,6 +22,11 @@ def check_report(root_path, sequential, checkpoint=None):
     assert root_file and not root_file.IsZombie(), root_path
     tree = root_file.Get("nerd")
     assert tree, "ROOT tree nerd is missing"
+    mode = root_file.Get("nps_replay_mode").GetTitle()
+    w0 = root_file.Get("nps_cluster_centroid_w0").GetVal()
+    multiplier = "1.022" if mode == "avnish_wf_calibrated" and w0 == 3.6 else "1.04"
+    assert re.search(r"Energy multiplier\s+" + re.escape(multiplier) + r"\b", pages[0])
+    assert re.search(r"Centroid W0\s+" + re.escape(f"{w0:.1f}") + r"\b", pages[0])
     written = tree.GetEntries()
     shown = min(written, 2000)
     assert len(pages) == 1 + (shown + 99) // 100
