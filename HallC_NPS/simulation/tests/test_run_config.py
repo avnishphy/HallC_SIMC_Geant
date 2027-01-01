@@ -82,7 +82,9 @@ class RunConfigTest(unittest.TestCase):
         for options in (short, long):
             log, _ = self.invoke(str(self.folder / "absent.root"), "--batch", "--run", "4253",
                                  *options, expected=2)
-            self.assertIn("avnish_wf_calibrated (W0=3.6, scale=1.022,", log)
+            self.assertIn("avnish_wf_calibrated (version=avnish_wf_calibrated_v3, scale=1.022,", log)
+            self.assertIn("W0(E) = 3.74482 - ln(1 + 0.22360/E)", log)
+            self.assertIn("clust_shower_path_cm = 0.8903 * (ln(E/0.00964) + 0.5) + 2.2844", log)
         for options in (short + long, long + short):
             _, error = self.invoke(*options, expected=1)
             self.assertIn("only one replay mode", error)

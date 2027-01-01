@@ -12,12 +12,19 @@ def close(x, y, **kwargs):
 def check(path):
     with ROOT.TFile.Open(path, "READ") as f:
         tree = f.Get("nerd")
-        # Historical calibrated WF files used W0=4 and the legacy multiplier.
         mode = f.Get("nps_replay_mode").GetTitle()
-        w0 = f.Get("nps_cluster_centroid_w0").GetVal()
-        scale = {("wf", 3.6): 1.04, ("pass2", 4.): 1.04,
-                 ("avnish_wf_calibrated", 4.): 1.04,
-                 ("avnish_wf_calibrated", 3.6): 1.022}[(mode, w0)]
+        version = f.Get("nps_cluster_reconstruction_version")
+        constant_w0 = f.Get("nps_cluster_centroid_w0")
+        if version:
+            assert mode == "avnish_wf_calibrated"
+            assert version.GetTitle() == "avnish_wf_calibrated_v3" and not constant_w0
+            scale = 1.022
+        else:
+            w0 = constant_w0.GetVal()
+            scale = {("wf", 3.6): 1.04, ("pass2", 4.): 1.04,
+                     ("avnish_wf_calibrated", 4.): 1.04,
+                     ("avnish_wf_calibrated", 3.6): 1.022}[(mode, w0)]
+        assert bool(tree.GetBranch("clust_shower_path_cm")) == bool(version)
         for slot in (1, 2):
             for removed in ("vx", "vy", "vz", "hit_front"):
                 assert not tree.GetBranch(f"phot{slot}_{removed}")
@@ -35,7 +42,12 @@ def check(path):
                 close(getattr(row, f"geant_vtx_{axis}_cm"), value, abs_tol=1e-12)
 
             clusters = list(zip(row.clust_X, row.clust_Y, row.clust_Size, row.clust_z, row.clust_z_rms))
-            assert len(clusters) == row.nClusters == len(row.clust_z) == len(row.clust_z_rms)
+            assert all(len(v) == row.nClusters for v in
+                       (row.clust_E, row.clust_X, row.clust_Y, row.clust_Size, row.clust_z, row.clust_z_rms))
+            if version:
+                assert len(row.clust_shower_path_cm) == row.nClusters
+                for energy, path_cm in zip(row.clust_E, row.clust_shower_path_cm):
+                    close(path_cm, 0.8903 * (math.log(energy / 0.00964) + 0.5) + 2.2844, abs_tol=1.e-12)
             for _, _, _, depth, rms in clusters:
                 assert lo <= depth <= hi and 0. <= rms <= hi / 2.
             for stem, energy in (("edep", sum(row.edep) / scale),

@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
 
 enum class ReplayMode { Waveform, Pass2, AvnishWfCalibrated };
@@ -23,9 +24,26 @@ inline const char* ReplayModeName(ReplayMode mode)
     return mode == ReplayMode::Waveform ? "wf" : "pass2";
 }
 
-inline double ReplayCentroidW0(ReplayMode mode)
+inline double LegacyReplayCentroidW0(ReplayMode mode)
 {
-    return mode == ReplayMode::Pass2 ? 4.0 : 3.6;
+    if (mode == ReplayMode::Waveform) return 3.6;
+    if (mode == ReplayMode::Pass2) return 4.0;
+    throw std::logic_error("Calibrated WF requires cluster energy to compute W0");
+}
+
+inline constexpr char kAvnishWfReconstructionVersion[] = "avnish_wf_calibrated_v3";
+inline constexpr char kAvnishWfCentroidW0Formula[] = "3.74482 - ln(1 + 0.22360/E)";
+inline constexpr char kAvnishWfShowerPathFormula[] = "0.8903 * (ln(E/0.00964) + 0.5) + 2.2844";
+
+// E is the final reconstructed cluster energy in GeV.
+inline double AvnishWfCentroidW0(double energyGeV)
+{
+    return 3.74482 - std::log1p(0.22360 / energyGeV);
+}
+
+inline double AvnishWfShowerPathCm(double energyGeV)
+{
+    return 0.8903 * (std::log(energyGeV / 0.00964) + 0.5) + 2.2844;
 }
 
 inline constexpr double kOffline2x2ThresholdGeV = 0.2;
@@ -48,7 +66,7 @@ inline std::array<double, 2> Pass2BlockCenterCm(int blockId)
 inline double Pass2CentroidWeight(double blockEnergy, double clusterEnergy)
 {
     if (blockEnergy <= 0. || clusterEnergy <= 0.) return 0.;
-    return std::max(0., ReplayCentroidW0(ReplayMode::Pass2)
+    return std::max(0., LegacyReplayCentroidW0(ReplayMode::Pass2)
                        + std::log(blockEnergy / clusterEnergy));
 }
 

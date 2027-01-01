@@ -145,7 +145,7 @@ prompts because the run and replay mode are supplied explicitly.
   the entire tree.
 - `--run 4253` selects its exact run and CSV setting.
 - Use `--avnish_wf_calibrated` in place of `--replay-mode wf` for the
-  [calibrated WF clustering and centroid](#energy-scale-threshold-and-clustering).
+  [calibrated WF clustering, centroid and shower path](#energy-scale-threshold-and-clustering).
   Use a separate output path when comparing modes.
 
 The outputs are `/path/to/geant-outputs/run4253_wf.root` and
@@ -351,15 +351,15 @@ before the inclusive 0.2 GeV 2x2 test. Both `edep` and `clust_E` already
 include it. SIMC quantities, depth profiles and photon ancestry deposits
 remain unscaled.
 
-- `avnish_wf_calibrated` uses **1.022** and **W0 = 3.6**. The seed
+- `avnish_wf_calibrated` uses **1.022** and an energy-dependent W0. The seed
   threshold corresponds to about 195.69 MeV raw. See the
   [calibration decision](plan.md#calibrated-wf-energy-scale).
 - Legacy `wf` and `pass2` retain **1.04** (about 192.31 MeV raw).
   No calibration derivation for this legacy factor is stored here.
-- Historical `avnish_wf_calibrated` files with `nps_cluster_centroid_w0`
-  equal to 4.0 used 1.04. Reconstruct from raw deposits to change the
-  threshold acceptance and centroid. Rescaling stored clusters alone
-  cannot recover the new selection.
+- Historical `avnish_wf_calibrated` files recorded a constant
+  `nps_cluster_centroid_w0`. Those with 4.0 used 1.04 and those with 3.6
+  used 1.022. Reconstruct from raw deposits to change threshold acceptance
+  and centroids.
 
 [EventAction](HallC_NPS/simulation/src/EventAction.cc) uses one integrated
 deposit per crystal at zero time. In `wf` and `pass2`, NPS_SOFT filters the
@@ -370,7 +370,15 @@ window. All modes use weights `max(0, W0 + ln(E_block/E_cluster))`.
 | --- | ---: | --- |
 | `wf` | 3.6 | `TCaloCluster::Analyze` with the Hall C waveform grid and 2.15 cm pitch |
 | `pass2` | 4.0 | Centered HCANA (Hall C analyzer) 2.16 cm grid |
-| `avnish_wf_calibrated` | 3.6 | Centered 2.15 cm grid with calibrated WF spatial clustering |
+| `avnish_wf_calibrated` | `3.74482 - ln(1 + 0.22360/E)` | Centered 2.15 cm grid with calibrated WF spatial clustering |
+
+In calibrated WF v3, E is the final cluster's reconstructed energy in GeV
+after summing its 1.022-scaled member deposits. The same E determines the
+effective shower path `L(E) = 0.8903 * (ln(E/0.00964) + 0.5) + 2.2844` cm.
+The output records this path once per cluster in `clust_shower_path_cm`.
+The X/Y centroids and their ancestry-matched copies are unprojected. Use
+the shower path with the centroid and vertex when reconstructing the
+photon direction downstream.
 
 [AvnishWfClustering.hh](HallC_NPS/simulation/include/AvnishWfClustering.hh)
 implements the simultaneous-pulse case of `src/pi0_calibration/wf_clustering.h`.
@@ -381,7 +389,7 @@ beyond 15 rounds or an undefined centroid fails the run. All clusters are
 saved in stable descending energy order, with member IDs mapped back to
 Geant for depth moments, photon matching and the report.
 
-The calibrated WF option selects the energy scale, clustering and centroid rules. Geant
+The calibrated WF option selects the energy scale, clustering, centroid and shower path. Geant
 does not apply experimental gain tables, photon response fits or timing cuts
 to its deposits. Truth deposits and direct entries are independent of mode.
 
@@ -438,7 +446,7 @@ Depth moments use raw deposits: `clust_z` combines a cluster's member crystals,
 `phot{1,2}_edep_depth_*` combines each photon's ancestry across all crystals,
 and `edep_depth_*` combines the whole event. These are simulated deposition
 observables, not longitudinal detector measurements. The
-[branch tables](#geant-defined-branches-39) give their shapes and missing values.
+[branch tables](#geant-defined-branches) give their shapes and missing values.
 
 ### Sweeper geometry and field
 
@@ -478,8 +486,9 @@ any quarantined prior PDF. The new ROOT remains at its final path.
 ### ROOT schema scope and energy conventions
 
 The [writer](HallC_NPS/simulation/src/HistoManager.cc) creates **39 Geant-defined
-branches** in `nerd`. Canonical inputs add 72 exclusive/delta or 75 SIDIS scalar
-branches, giving **111** or **114** respectively; other inputs may differ.
+branches** in `nerd`, or **40** in calibrated WF v3. Canonical inputs add 72
+exclusive/delta or 75 SIDIS scalar branches, giving **111** or **114**
+respectively (**112** or **115** in v3). Other inputs may differ.
 Supported SIMC scalars retain their type/value; arbitrary objects and arrays
 are not mirrored. File metadata is separate from event branches.
 
@@ -488,7 +497,7 @@ are not mirrored. File metadata is separate from event branches.
 `clust_E` is corrected reconstructed **GeV per cluster**. A cluster may mix
 both showers. These collections and scales must not be interchanged.
 
-### Geant-defined branches (39)
+### Geant-defined branches
 
 `{1,2}` expands to two branches in original SIMC photon-slot order, not energy
 or arrival order. Direct hits refer to the original photon; descendants can
@@ -505,6 +514,7 @@ contribute energy without setting its hit flag.
 | `phot{1,2}_Ecal` | `Double_t` scalars | Raw GeV in all crystals | Deposit tagged to this photon ancestry, before the replay multiplier. `-999` only if there is neither direct entry nor positive tagged deposit. A direct hit without deposit has zero. |
 | `nClusters` | `Int_t` scalar | Count | Number of returned clusters, zero when none. The cluster vectors below are aligned in the same order and are empty when the count is zero. |
 | `clust_E` | `vector<Double_t>` | GeV | Reconstructed energy per cluster, using the scaled block inputs. |
+| `clust_shower_path_cm` | `vector<Double_t>` | cm along the shower ray | Effective shower path from `clust_E`, in the same order. Present only in calibrated WF v3. |
 | `clust_X`, `clust_Y` | `vector<Double_t>` | cm, reconstructed detector X/Y | Both WF modes use 2.15 cm and Pass2 uses 2.16 cm. Undefined centroids fail calibrated WF reconstruction. Legacy `wf` and `pass2` use `-100000` and `-100` respectively. |
 | `clust_Size` | `vector<Int_t>` | Blocks | Number of members per returned cluster. |
 | `clust_z`, `clust_z_rms` | `vector<Double_t>` | cm from the sensitive front | Mean depth and RMS spread weighted by raw deposits across all blocks of each cluster. An undefined moment is `-999`. |
@@ -605,7 +615,8 @@ hadron tracking through SHMS. Units follow the modified SIMC exporter
 | Objects | ROOT type | Meaning |
 | --- | --- | --- |
 | `nps_replay_mode` | `TNamed` | `wf`, `pass2` or `avnish_wf_calibrated`. |
-| `nps_cluster_centroid_w0` | `TParameter<double>` | Dimensionless logarithmic centroid weight parameter. |
+| `nps_cluster_centroid_w0` | `TParameter<double>` | Constant logarithmic centroid weight parameter in legacy files. |
+| `nps_cluster_reconstruction_version` | `TNamed` | Title `avnish_wf_calibrated_v3` for calibrated WF v3. |
 | `nps_offline_2x2_threshold_gev` | `TParameter<double>` | GeV threshold on corrected 2x2 inputs. |
 | `geant_settings_csv`, `geant_simc_geometry` | `TNamed` | Original settings CSV path and selected exact geometry token. |
 | `geant_run`, `geant_run_min`, `geant_run_max` | `TParameter<int>` | Selected run number and inclusive settings range. |

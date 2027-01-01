@@ -198,6 +198,8 @@ void HistoManager::Book(const std::string& fileName, SimcInput& input,
     branch("clust_X", &sClust_X);
     branch("clust_Y", &sClust_Y);
     branch("clust_Size", &sClust_Size);
+    if (replayMode == ReplayMode::AvnishWfCalibrated)
+        branch("clust_shower_path_cm", &fClusterShowerPath);
 
     branch("geant_vtx_x_cm", &fGV_X, "geant_vtx_x_cm/D");
     branch("geant_vtx_y_cm", &fGV_Y, "geant_vtx_y_cm/D");
@@ -226,7 +228,10 @@ void HistoManager::Book(const std::string& fileName, SimcInput& input,
             throw std::runtime_error(std::string("cannot write ROOT metadata ") + object.GetName());
     };
     write(TNamed("nps_replay_mode", ReplayModeName(replayMode)));
-    write(TParameter<double>("nps_cluster_centroid_w0", ReplayCentroidW0(replayMode)));
+    if (replayMode == ReplayMode::AvnishWfCalibrated)
+        write(TNamed("nps_cluster_reconstruction_version", kAvnishWfReconstructionVersion));
+    else
+        write(TParameter<double>("nps_cluster_centroid_w0", LegacyReplayCentroidW0(replayMode)));
     write(TParameter<double>("nps_offline_2x2_threshold_gev", kOffline2x2ThresholdGeV));
     write(TNamed("geant_settings_csv", settingsSource.c_str()));
     write(TNamed("geant_simc_geometry", geantSettings.geometry.c_str()));
@@ -361,13 +366,15 @@ void HistoManager::SetPhotHit2(bool hit,
 void HistoManager::SetClusters(const std::vector<Double_t>& clust_x,
                                const std::vector<Double_t>& clust_y,
                                const std::vector<Double_t>& clust_E,
-                               const std::vector<Int_t>& clustSize)
+                               const std::vector<Int_t>& clustSize,
+                               const std::vector<Double_t>& clusterShowerPath)
 {
     // copy into file-static buffers
     sClust_X = clust_x;
     sClust_Y = clust_y;
     sClust_E = clust_E;
     sClust_Size = clustSize;
+    fClusterShowerPath = clusterShowerPath;
     sNbClusters = static_cast<Int_t>(sClust_E.size());
 
     // also keep a convenience copy in member vars if needed elsewhere in code

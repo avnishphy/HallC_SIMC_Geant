@@ -101,7 +101,8 @@ public:
   void SetClusters(const std::vector<Double_t>& clust_x,
                  const std::vector<Double_t>& clust_y,
                  const std::vector<Double_t>& clust_E,
-                 const std::vector<Int_t>& clustSize);
+                 const std::vector<Int_t>& clustSize,
+                 const std::vector<Double_t>& clusterShowerPath);
   void SetDepth(const NpsDepthProfiles&, const std::vector<double>& clusterDepth,
                 const std::vector<double>& clusterWidth,
                 double firstClusterDepth, double secondClusterDepth);
@@ -110,6 +111,7 @@ private:
   TFile*   fRootFile;
   Long64_t fSavedEntries = -1;
   bool fFailed = false;
+  std::vector<Double_t> fClusterShowerPath;
   TTree*   fNtuple;
   TTree*   fNtuple_DVCS;
   TTree*   fNtuple_Clust;

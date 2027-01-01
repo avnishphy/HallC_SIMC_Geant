@@ -1,6 +1,7 @@
 """Smoke-test the DVCS SIMC contract, using simple generated scratch trees."""
 import argparse
 from array import array
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -30,6 +31,8 @@ def fixture(path, variant):
         tree.Branch("uint_value", uint_value, "uint_value/i")
         if variant == "collision":
             tree.Branch("geant_vtx_x_cm", data["vtx_x"], "geant_vtx_x_cm/F")
+        elif variant == "shower_path_collision":
+            tree.Branch("clust_shower_path_cm", data["vtx_x"], "clust_shower_path_cm/F")
         if variant != "empty":
             tree.Fill()
         if variant == "short_branch":
@@ -74,11 +77,19 @@ def check(executable, preflight_only=False):
             ("collision", "collides with a Geant output branch"),
             ("short_branch", "SIMC branch 'Egamma2' has an inconsistent entry count"),
         )
+        def check_shower_path_collision():
+            failed = run("shower_path_collision", mode="avnish_wf_calibrated")
+            assert failed.returncode != 0, failed.stdout
+            assert "clust_shower_path_cm" in failed.stdout, failed.stdout
+            assert "collides with a Geant output branch" in failed.stdout, failed.stdout
+
         if preflight_only:
             for variant, diagnostic in schema_failures:
                 failed = run(variant)
                 assert failed.returncode != 0 and diagnostic in failed.stdout, failed.stdout
                 assert not out.exists() and not pdf.exists()
+            check_shower_path_collision()
+            assert not out.exists() and not pdf.exists()
             print("DVCS SIMC schema preflight checks passed")
             return
 
@@ -89,13 +100,26 @@ def check(executable, preflight_only=False):
                     "density (g/cm3) = 0.0708, cover = TargetCover_Al7075") in good.stdout, good.stdout
             with ROOT.TFile.Open(str(out), "READ") as f:
                 assert f.Get("nps_replay_mode").GetTitle() == mode
-                assert f.Get("nps_cluster_centroid_w0").GetVal() == (4. if mode == "pass2" else 3.6)
                 tree = f.Get("nerd")
                 assert tree.GetEntries() == 1 and not tree.GetBranch("ancillary")
                 assert tree.GetLeaf("uint_value").GetTypeName() == "UInt_t"
                 tree.GetEntry(0)
                 assert tree.uint_value == 4_000_000_000
+                version = f.Get("nps_cluster_reconstruction_version")
+                constant_w0 = f.Get("nps_cluster_centroid_w0")
+                if mode == "avnish_wf_calibrated":
+                    assert version.ClassName() == "TNamed"
+                    assert version.GetTitle() == "avnish_wf_calibrated_v3" and not constant_w0
+                    assert tree.GetBranch("clust_shower_path_cm").GetClassName() == "vector<double>"
+                    assert len(tree.clust_shower_path_cm) == len(tree.clust_E) == tree.nClusters
+                    for energy, path_cm in zip(tree.clust_E, tree.clust_shower_path_cm):
+                        assert math.isclose(path_cm, 0.8903 * (math.log(energy / 0.00964) + 0.5) + 2.2844)
+                else:
+                    assert not version and not tree.GetBranch("clust_shower_path_cm")
+                    assert constant_w0.GetVal() == (4. if mode == "pass2" else 3.6)
         previous = out.read_bytes(), pdf.read_bytes()
+        check_shower_path_collision()
+        assert (out.read_bytes(), pdf.read_bytes()) == previous
         for variant, diagnostic in (
             *schema_failures,
             ("nonfinite", "SIMC entry 1: nonfinite"),

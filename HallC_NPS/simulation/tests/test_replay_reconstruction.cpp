@@ -7,11 +7,13 @@ int main()
 {
     const auto wf = ParseReplayMode("wf");
     const auto pass2 = ParseReplayMode("pass2");
-    assert(wf && ReplayCentroidW0(*wf) == 3.6);
-    assert(pass2 && ReplayCentroidW0(*pass2) == 4.0);
+    assert(wf && LegacyReplayCentroidW0(*wf) == 3.6);
+    assert(pass2 && LegacyReplayCentroidW0(*pass2) == 4.0);
     const auto avnish = ParseReplayMode("avnish_wf_calibrated");
     assert(avnish && *avnish == ReplayMode::AvnishWfCalibrated);
-    assert(ReplayCentroidW0(*avnish) == 3.6);
+    bool rejectedFixedW0 = false;
+    try { LegacyReplayCentroidW0(*avnish); } catch (const std::logic_error&) { rejectedFixedW0 = true; }
+    assert(rejectedFixedW0);
     assert(ReplayEnergyScale(*avnish) == 1.022);
     assert(ReplayEnergyScale(*wf) == 1.04 && ReplayEnergyScale(*pass2) == 1.04);
     assert(ParseReplayMode(ReplayModeName(*avnish)) == avnish);
@@ -65,9 +67,32 @@ int main()
     const auto tail = AvnishWf::Reconstruct(mev);
     assert(tail.size() == 1 && tail[0].blocks.size() == 3);
     assert(close(tail[0].energyGeV, .22));
-    const double a = 3.6 + std::log(150./220.), b = 3.6 + std::log(60./220.);
-    const double c = 3.6 + std::log(10./220.);
-    assert(close(tail[0].xCm, 2.15 * (14.5*a + 13.5*b + 12.5*c) / (a+b+c)));
+    assert(close(tail[0].xCm, 30.323623886981835));
+
+    // Two copies of the same asymmetric energy fractions at distinct E.
+    // The 10 MeV relative tail has zero weight only in the lower-energy
+    // shower; the final tiny block has zero weight in both but adds energy.
+    mev.assign(1080, 0.);
+    for (const int offset : {10, 24}) {
+        const double scale = ReplayEnergyScale(*avnish) * (offset == 10 ? 1. : 10.);
+        mev[id(offset, offset)] = 150. * scale;
+        mev[id(offset + 1, offset + 1)] = 60. * scale;
+        mev[id(offset + 2, offset + 1)] = 10. * scale;
+        mev[id(offset + 3, offset + 1)] = .001 * scale;
+    }
+    const auto asymmetric = AvnishWf::Reconstruct(mev);
+    assert(asymmetric.size() == 2);
+    const auto& high = asymmetric[0];
+    const auto& low = asymmetric[1];
+    assert(high.blocks.size() == 4 && high.blocks.back() == id(27, 25));
+    assert(low.blocks.size() == 4 && low.blocks.back() == id(13, 11));
+    assert(close(high.energyGeV, 2.24841022) && close(low.energyGeV, .224841022));
+    assert(close(AvnishWfCentroidW0(high.energyGeV), 3.6500117236988925));
+    assert(close(AvnishWfCentroidW0(low.energyGeV), 3.054436411283608));
+    assert(close(high.xCm, 21.632376219022603) && close(high.yCm, 14.987810607868001));
+    assert(close(low.xCm, -8.822521821897892) && close(low.yCm, -15.27252182189789));
+    assert(close(high.showerPathCm, 7.583516852745602));
+    assert(close(low.showerPathCm, 5.533525344453002));
 
     // A simultaneous claim favors the stronger seed, then WF order.
     mev.assign(1080, 0.);

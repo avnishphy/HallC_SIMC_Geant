@@ -41,10 +41,27 @@ at 1.022. Relative mass resolution stayed near 1.53%. The mass also
 depends on the opening angle, so agreement alone cannot establish the
 absolute photon energy scale.
 
+## Calibrated WF reconstruction v3
+
+Retain the 1.022 energy scale and the WF member selection. Use the final
+member sum E in GeV for the logarithmic centroid parameter
+`W0(E) = 3.74482 - ln(1 + 0.22360/E)` and effective shower path
+`L(E) = 0.8903 * (ln(E/0.00964) + 0.5) + 2.2844` cm. Write the path
+in `clust_shower_path_cm`, aligned with `clust_E`, and leave the stored
+X/Y centroids and their matched copies unprojected. Continue to use the
+raw simulated deposit moments for `clust_z` and `clust_z_rms`.
+
+Record `avnish_wf_calibrated_v3` in the title of the
+`nps_cluster_reconstruction_version` ROOT metadata object. The
+`nps_cluster_centroid_w0` scalar describes the constant W0 generations,
+including the legacy `wf` and `pass2` modes. See the
+[branch and metadata contract](README.md#geant-defined-branches).
+
 ## Report publication
 
-- Keep all ROOT paths, objects and `nerd` branches unchanged. The companion
-  report takes the ROOT basename with `.root` replaced by `.pdf`, or appends
+- Report generation preserves the ROOT paths, objects and tree schema defined
+  by each reconstruction version. The companion report takes the ROOT
+  basename with `.root` replaced by `.pdf`, or appends
   `.pdf` for other suffixes. Publish a separate `.in-progress.pdf` at the
   2,000th successful tree fill while ROOT remains open. Publish the completed
   PDF after the saved ROOT reaches its final path. Quarantine any prior

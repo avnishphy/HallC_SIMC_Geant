@@ -10,6 +10,7 @@ namespace AvnishWf {
 struct Cluster {
     double energyGeV = 0.;
     double xCm = 0., yCm = 0.;
+    double showerPathCm = 0.;
     std::vector<int> blocks; // Geant IDs, seed first
 };
 
@@ -88,10 +89,11 @@ inline std::vector<Cluster> Reconstruct(const std::vector<double>& scaledMeV)
 
     for (auto& cluster : clusters) {
         for (int id : cluster.blocks) cluster.energyGeV += scaledMeV[id] * 1.e-3;
+        const double w0 = AvnishWfCentroidW0(cluster.energyGeV);
+        cluster.showerPathCm = AvnishWfShowerPathCm(cluster.energyGeV);
         double sum = 0.;
         for (int id : cluster.blocks) {
-            const double weight = std::max(0., ReplayCentroidW0(ReplayMode::AvnishWfCalibrated)
-                + std::log(scaledMeV[id] * 1.e-3 / cluster.energyGeV));
+            const double weight = std::max(0., w0 + std::log(scaledMeV[id] * 1.e-3 / cluster.energyGeV));
             cluster.xCm += weight * (14.5 - id / rows) * kWaveformBlockPitchCm;
             cluster.yCm += weight * (id % rows - 17.5) * kWaveformBlockPitchCm;
             sum += weight;

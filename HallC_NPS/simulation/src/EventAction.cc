@@ -54,7 +54,7 @@ std::array<double, 2> ClusterCentroidCm(TCaloCluster& cluster, ReplayMode mode)
         // Keep the NPS_SOFT waveform centroid with the Hall C waveform grid.
         Float_t usedW0 = 0.;
         cluster.Analyze(true, kClusterTimeMinNs, kClusterTimeMaxNs,
-                        ReplayCentroidW0(mode), usedW0);
+                        LegacyReplayCentroidW0(mode), usedW0);
         return {cluster.GetX(), cluster.GetY()};
     }
 
@@ -318,6 +318,7 @@ void EventAction::EndOfEventAction(const G4Event* evt)
     std::vector<Double_t> clust_x;
     std::vector<Double_t> clust_y;
     std::vector<Double_t> clust_E;
+    std::vector<Double_t> clusterShowerPath;
     std::vector<Int_t> clustSize;
     std::vector<double> clusterDepth, clusterWidth;
     NpsSimulationReport::Clusters reportClusters;
@@ -344,8 +345,10 @@ void EventAction::EndOfEventAction(const G4Event* evt)
 
     if (fReplayMode == ReplayMode::AvnishWfCalibrated) {
         try {
-            for (const auto& cl : AvnishWf::Reconstruct(fHadCalEdep))
+            for (const auto& cl : AvnishWf::Reconstruct(fHadCalEdep)) {
                 storeCluster(cl.energyGeV, cl.xCm, cl.yCm, cl.blocks);
+                clusterShowerPath.push_back(cl.showerPathCm);
+            }
         } catch (const std::exception& e) {
             FailRun("SIMC entry " + std::to_string(fSimcEntry) + ": " + e.what());
             return;
@@ -396,7 +399,7 @@ void EventAction::EndOfEventAction(const G4Event* evt)
         fHistoManager->SetCaloData1(clust_E[0], clust_x[0], clust_y[0], clustSize[0]);
         fHistoManager->SetCaloData2(clust_E[1], clust_x[1], clust_y[1], clustSize[1]);
     }
-    fHistoManager->SetClusters(clust_x, clust_y, clust_E, clustSize);
+    fHistoManager->SetClusters(clust_x, clust_y, clust_E, clustSize, clusterShowerPath);
 
     // --------------------------
     // 3) Per-photon SD info and fill photon ntuple

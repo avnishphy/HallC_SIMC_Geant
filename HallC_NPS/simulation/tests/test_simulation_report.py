@@ -23,10 +23,23 @@ def check_report(root_path, sequential, checkpoint=None):
     tree = root_file.Get("nerd")
     assert tree, "ROOT tree nerd is missing"
     mode = root_file.Get("nps_replay_mode").GetTitle()
-    w0 = root_file.Get("nps_cluster_centroid_w0").GetVal()
-    multiplier = "1.022" if mode == "avnish_wf_calibrated" and w0 == 3.6 else "1.04"
+    version = root_file.Get("nps_cluster_reconstruction_version")
+    constant_w0 = root_file.Get("nps_cluster_centroid_w0")
+    if version:
+        assert mode == "avnish_wf_calibrated"
+        assert version.GetTitle() == "avnish_wf_calibrated_v3" and not constant_w0
+        overview = " ".join(pages[0].split())
+        assert version.GetTitle() in overview
+        assert "Centroid W0 Energy-dependent" in overview
+        assert "W0(E) = 3.74482 - ln(1 + 0.22360/E)" in overview
+        assert "L(E) = 0.8903 * (ln(E/0.00964) + 0.5) + 2.2844 cm" in overview
+        assert "E = cluster energy in GeV" in overview
+        multiplier = "1.022"
+    else:
+        w0 = constant_w0.GetVal()
+        multiplier = "1.022" if mode == "avnish_wf_calibrated" and w0 == 3.6 else "1.04"
+        assert re.search(r"Centroid W0\s+" + re.escape(f"{w0:.1f}") + r"\b", pages[0])
     assert re.search(r"Energy multiplier\s+" + re.escape(multiplier) + r"\b", pages[0])
-    assert re.search(r"Centroid W0\s+" + re.escape(f"{w0:.1f}") + r"\b", pages[0])
     written = tree.GetEntries()
     shown = min(written, 2000)
     assert len(pages) == 1 + (shown + 99) // 100
